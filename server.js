@@ -323,8 +323,9 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`====================================================`);
-  console.log(`🚀 Exam Server running at http://localhost:${PORT}`);
-  console.log(`👨‍🏫 Teacher Dashboard: http://localhost:${PORT}/admin.html`);
-  console.log(`📝 Student Portal:    http://localhost:${PORT}/index.html`);
+  console.log(`Exam API running on port ${PORT}`);
+  if (!SERVICE_KEY) {
+    console.log('WARNING: SUPABASE_SERVICE_ROLE_KEY is missing. /api routes will fail.');
+  }
   console.log(`====================================================`);
 });

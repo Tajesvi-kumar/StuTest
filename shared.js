@@ -24,6 +24,16 @@ if (typeof window !== 'undefined' && typeof window.supabase !== 'undefined' && i
 }
 
 /**
+ * Prefix API paths with Render URL when API_BASE_URL is set in config.js.
+ * Locally, empty base keeps fetch('/api/...') on the same origin.
+ */
+function apiUrl(path) {
+  const base = (typeof API_BASE_URL === 'string' ? API_BASE_URL : '').replace(/\/$/, '');
+  const p = path.charAt(0) === '/' ? path : '/' + path;
+  return base + p;
+}
+
+/**
  * Returns supabase client or shows helpful toast if not configured
  */
 function getSupabase() {

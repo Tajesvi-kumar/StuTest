@@ -4,6 +4,7 @@
   "description": "A secure, modern, mobile-friendly MCQ Exam Portal with client-side anti-cheat detection, server-side grading, and a dedicated Teacher Dashboard for managing tests, bulk-importing questions (via CSV), and reviewing student results.",
   "main": "admin.js",
   "scripts": {
+    "start": "node server.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

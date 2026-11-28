@@ -866,7 +866,7 @@ async function loadResultsForSelectedTest() {
     // 2. Fetch student metadata from local server API (has full_name, class_name, section)
     const studentMetaMap = {};
     try {
-      const metaRes = await fetch('/api/students');
+      const metaRes = await fetch(apiUrl('/api/students'));
       if (metaRes.ok) {
         const metaJson = await metaRes.json();
         (metaJson.students || []).forEach(s => {

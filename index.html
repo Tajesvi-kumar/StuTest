@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MCQ Exam Portal</title>
+  <title>Vasai Virar City Municipal Corporation - MCQ Exam Portal</title>
+  <link rel="icon" type="image/jpeg" href="logo.jpg">
   <link rel="stylesheet" href="style.css">
   <!-- Supabase JS v2 from CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -14,9 +15,12 @@
 
   <!-- Top App Header -->
   <header class="app-header" id="main-header">
-    <a href="index.html" class="brand-title">
-      <span>📝</span>
-      <span>MCQ Exam Portal</span>
+    <a href="index.html" class="brand-title" style="display: flex; align-items: center; gap: 0.85rem; text-decoration: none;">
+      <img src="logo.jpg" alt="VVCMC Logo" class="brand-logo" style="width: 44px; height: 44px; border-radius: 50%; object-fit: contain; background: #fff; padding: 2px; border: 1.5px solid var(--primary-border); flex-shrink: 0;">
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); font-weight: 700; line-height: 1.2;">Vasai Virar City Municipal Corporation</span>
+        <span style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); line-height: 1.3;">Online Examination Portal</span>
+      </div>
     </a>
     <div class="user-status" id="user-status-area" style="display: none;">
       <span class="user-name" id="header-user-name">Student</span>
@@ -39,6 +43,13 @@
   <!-- AUTH SECTION (Login / Sign Up) -->
   <div class="auth-wrapper" id="auth-section">
     <div class="auth-card">
+      <!-- School / Municipal Corporation Emblem & Branding -->
+      <div style="text-align: center; margin-bottom: 1.25rem;">
+        <img src="logo.jpg" alt="VVCMC Logo" style="width: 76px; height: 76px; border-radius: 50%; object-fit: contain; background: #fff; padding: 4px; box-shadow: var(--shadow-md); border: 2px solid var(--primary-border); margin-bottom: 0.65rem;">
+        <h2 style="font-size: 1.1rem; font-weight: 850; color: var(--text-main); line-height: 1.3; margin: 0;">Vasai Virar City Municipal Corporation</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0; font-weight: 500;">School Examination Portal</p>
+      </div>
+
       <div class="auth-tabs">
         <div class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">Sign In</div>
         <div class="auth-tab" id="tab-signup" onclick="switchAuthTab('signup')">Sign Up</div>
@@ -148,9 +159,13 @@
   <div id="test-layout-screen" class="test-layout" style="display: none;">
     <!-- Topbar -->
     <div class="test-topbar">
-      <div class="test-title-area">
-        <h3 id="live-test-title" style="font-size: 1.1rem; font-weight: 700;">MCQ Examination</h3>
-        <span class="badge badge-warning" id="live-set-badge" style="font-weight: 700; font-size: 0.8rem;">Set A</span>
+      <div class="test-title-area" style="display: flex; align-items: center; gap: 0.75rem;">
+        <img src="logo.jpg" alt="VVCMC Logo" style="width: 38px; height: 38px; border-radius: 50%; object-fit: contain; background: #fff; padding: 2px; border: 1.5px solid rgba(255,255,255,0.25); flex-shrink: 0;">
+        <div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; line-height: 1.2;">Vasai Virar City Municipal Corporation</div>
+          <h3 id="live-test-title" style="font-size: 1.05rem; font-weight: 700; margin: 0; line-height: 1.3;">MCQ Examination</h3>
+        </div>
+        <span class="badge badge-warning" id="live-set-badge" style="font-weight: 700; font-size: 0.8rem; margin-left: 0.25rem;">Set A</span>
       </div>
 
       <!-- Remaining Time -->

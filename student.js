@@ -150,7 +150,7 @@ async function handleLogin(e) {
     // Auto-fix if unconfirmed
     if (error && error.message && error.message.toLowerCase().includes('email not confirmed')) {
       try {
-        await fetch('/api/auto-confirm', {
+        await fetch(apiUrl('/api/auto-confirm'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email })
@@ -201,7 +201,7 @@ async function handleSignup(e) {
 
   try {
     // 1. Register through pre-confirmed backend endpoint
-    const regRes = await fetch('/api/register', {
+    const regRes = await fetch(apiUrl('/api/register'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fullName, email, password, className, section })
@@ -242,7 +242,7 @@ async function handleSaveClassSection(e) {
   btn.textContent = 'Saving details...';
 
   try {
-    const res = await fetch('/api/update-profile', {
+    const res = await fetch(apiUrl('/api/update-profile'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
