@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MCQ Exam Portal</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Supabase JS v2 from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="shared.js"></script>
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="app-header" id="main-header">
+    <a href="index.html" class="brand-title">
+      <span>📝</span>
+      <span>MCQ Exam Portal</span>
+    </a>
+    <div class="user-status" id="user-status-area" style="display: none;">
+      <span class="user-name" id="header-user-name">Student</span>
+      <span class="brand-badge" id="header-role-badge">Student</span>
+      <a href="admin.html" class="btn btn-secondary btn-sm" id="btn-admin-portal" style="display: none;">Teacher Dashboard</a>
+      <button class="btn btn-secondary btn-sm" id="btn-logout" onclick="logoutUser()">Logout</button>
+    </div>
+  </header>
+
+  <!-- Unconfigured Alert Banner -->
+  <div class="container" id="config-warning-banner" style="display: none;">
+    <div class="config-banner">
+      <strong>⚠️ Configuration Required:</strong>
+      <p style="margin-top: 0.35rem;">
+        Please configure your Supabase Project URL and Anon Key in <code>config.js</code>. Refer to <code>README.md</code> for setup instructions.
+      </p>
+    </div>
+  </div>
+
+  <!-- AUTH SECTION (Login / Sign Up) -->
+  <div class="auth-wrapper" id="auth-section">
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <div class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">Sign In</div>
+        <div class="auth-tab" id="tab-signup" onclick="switchAuthTab('signup')">Sign Up</div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="form-login" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label class="form-label" for="login-email">Email Address</label>
+          <input class="form-input" type="email" id="login-email" placeholder="student@example.com" required autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="login-password">Password</label>
+          <input class="form-input" type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary" type="submit" style="width: 100%; margin-top: 0.75rem;" id="btn-login-submit">
+          Sign In
+        </button>
+      </form>
+
+      <!-- Signup Form -->
+      <form id="form-signup" onsubmit="handleSignup(event)" style="display: none;">
+        <div class="form-group">
+          <label class="form-label" for="signup-name">Full Name</label>
+          <input class="form-input" type="text" id="signup-name" placeholder="John Doe" required autocomplete="name">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="signup-class">Class</label>
+            <input class="form-input" type="text" id="signup-class" placeholder="e.g. 10th" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="signup-section">Section</label>
+            <input class="form-input" type="text" id="signup-section" placeholder="e.g. A / B / C" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="signup-email">Email Address</label>
+          <input class="form-input" type="email" id="signup-email" placeholder="student@example.com" required autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="signup-password">Password</label>
+          <input class="form-input" type="password" id="signup-password" placeholder="At least 6 characters" required minlength="6" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" type="submit" style="width: 100%; margin-top: 0.75rem;" id="btn-signup-submit">
+          Create Account
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- STUDENT DASHBOARD (Test List) -->
+  <div class="container" id="dashboard-section" style="display: none;">
+    <div class="card">
+      <h2 class="card-title">Available Examinations</h2>
+      <p class="card-desc">Select an active examination below to review rules and start your test.</p>
+      
+      <div id="tests-loading" style="text-align: center; padding: 2rem; color: var(--text-muted);">
+        Loading tests...
+      </div>
+      
+      <div id="no-tests" style="display: none; text-align: center; padding: 2rem; color: var(--text-muted);">
+        No active tests are available at this moment. Please check back later or contact your instructor.
+      </div>
+
+      <div class="tests-grid" id="tests-list"></div>
+    </div>
+  </div>
+
+  <!-- INSTRUCTIONS MODAL/OVERLAY -->
+  <div class="modal-overlay" id="instructions-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 580px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="inst-test-title">Examination Instructions</h3>
+        <button class="modal-close" onclick="closeInstructions()">&times;</button>
+      </div>
+      <div style="font-size: 0.95rem; line-height: 1.6; margin-bottom: 1.5rem;">
+        <div style="background: var(--info-bg); border-left: 4px solid var(--info); padding: 0.75rem 1rem; border-radius: 4px; margin-bottom: 1rem;">
+          <strong>⏱️ Duration:</strong> <span id="inst-duration">30</span> Minutes &nbsp;|&nbsp;
+          <strong>⚠️ Max Violations:</strong> <span id="inst-violations">3</span>
+        </div>
+
+        <h4 style="margin: 0.75rem 0 0.5rem; font-weight: 700;">Rules & Proctoring Guidelines:</h4>
+        <ul style="padding-left: 1.25rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.4rem;">
+          <li>Clicking start will lock your browser into <strong>Full Screen Mode</strong>.</li>
+          <li><strong>Tab Switching & Window Blur:</strong> Navigating away from this tab, opening other apps, or minimizing the window is strictly prohibited.</li>
+          <li><strong>Exiting Full Screen:</strong> Exiting full screen mode will increment your security violation counter.</li>
+          <li>Right-click, copy, paste, text selection, and developer shortcuts (F12, Inspect) are disabled.</li>
+          <li>If violations exceed the permitted limit, the exam will <strong>automatically submit</strong> immediately.</li>
+        </ul>
+
+        <div style="background: var(--warning-bg); border: 1px solid var(--warning-border); padding: 0.75rem 1rem; border-radius: 4px; font-size: 0.85rem; color: var(--warning);">
+          <strong>Notice:</strong> Browser security limits prevent OS-level tab locking; all tab switches and window blur events are recorded and penalized automatically.
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button class="btn btn-secondary" onclick="closeInstructions()">Cancel</button>
+        <button class="btn btn-primary" id="btn-start-fullscreen" onclick="startFullscreenTest()">
+          Start Exam in Full Screen 🚀
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE TEST SCREEN (FULLSCREEN MODE) -->
+  <div id="test-layout-screen" class="test-layout" style="display: none;">
+    <!-- Topbar -->
+    <div class="test-topbar">
+      <div class="test-title-area">
+        <h3 id="live-test-title" style="font-size: 1.1rem; font-weight: 700;">MCQ Examination</h3>
+        <span class="badge badge-warning" id="live-set-badge" style="font-weight: 700; font-size: 0.8rem;">Set A</span>
+      </div>
+
+      <!-- Remaining Time -->
+      <div class="timer-box" id="test-timer-box">
+        <span>⏱️</span>
+        <span id="test-time-remaining">--:--</span>
+      </div>
+
+      <!-- Violations & Submit -->
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <div class="violation-pill" id="live-violation-badge">
+          Violations: <span id="live-violation-count">0</span> / <span id="live-violation-max">3</span>
+        </div>
+        <button class="btn btn-danger btn-sm" onclick="showSubmitConfirm()">Submit Exam</button>
+      </div>
+    </div>
+
+    <!-- Test Main Body -->
+    <div class="test-body">
+      <!-- Question Section -->
+      <div class="question-area">
+        <div class="question-box">
+          <div class="q-header">
+            <span class="q-number" id="display-q-number">Question 1 of 10</span>
+            <span class="q-marks" id="display-q-marks">Marks: 1</span>
+          </div>
+
+          <div class="q-text" id="display-q-text">Loading question text...</div>
+
+          <!-- Options -->
+          <div class="options-list" id="display-options-container">
+            <!-- Dynamic Options -->
+          </div>
+        </div>
+
+        <!-- Question Navigation Bar -->
+        <div class="q-footer">
+          <button class="btn btn-secondary" id="btn-prev-q" onclick="navigateQuestion(-1)">
+            ← Previous
+          </button>
+          
+          <button class="btn btn-secondary btn-sm" onclick="clearCurrentSelection()">
+            Clear Selection
+          </button>
+
+          <button class="btn btn-primary" id="btn-next-q" onclick="navigateQuestion(1)">
+            Next →
+          </button>
+        </div>
+      </div>
+
+      <!-- Question Palette Sidebar -->
+      <div class="palette-sidebar">
+        <div class="palette-title">
+          <span>Question Palette</span>
+        </div>
+        
+        <div class="palette-legend">
+          <div class="legend-item">
+            <span class="legend-dot" style="background: var(--success);"></span>
+            <span>Answered</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot" style="background: var(--border-color); border: 1px solid var(--text-muted);"></span>
+            <span>Unanswered</span>
+          </div>
+        </div>
+
+        <div class="palette-grid" id="palette-grid">
+          <!-- Dynamic numbered buttons -->
+        </div>
+
+        <div style="margin-top: auto; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+          <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            Total Answered: <strong id="attempted-count-text">0 / 0</strong>
+          </div>
+          <button class="btn btn-danger" style="width: 100%;" onclick="showSubmitConfirm()">
+            Submit Exam
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIOLATION WARNING OVERLAY -->
+  <div class="violation-overlay" id="violation-overlay" style="display: none;">
+    <div class="violation-card">
+      <div class="violation-icon">⚠️</div>
+      <h2 class="violation-title">Security Violation Detected!</h2>
+      <div class="violation-count-badge">
+        Violation: <span id="overlay-violation-count">1</span> / <span id="overlay-violation-max">3</span>
+      </div>
+      <p class="violation-desc" id="overlay-violation-desc">
+        A window blur, tab switch, or full-screen exit was detected. You must remain on this exam screen.<br>
+        If violations exceed the permitted limit, your exam will be <strong>automatically submitted</strong>.
+      </p>
+      <button class="btn btn-primary btn-lg" onclick="dismissViolationWarning()">
+        I Understand, Return to Full Screen ↩
+      </button>
+    </div>
+  </div>
+
+  <!-- SUBMIT CONFIRMATION MODAL -->
+  <div class="modal-overlay" id="submit-confirm-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 450px; text-align: center;">
+      <h3 class="modal-title" style="margin-bottom: 0.75rem;">Submit Examination?</h3>
+      <p style="color: var(--text-muted); margin-bottom: 1.25rem; font-size: 0.95rem;">
+        You have answered <strong id="confirm-answered-count">0</strong> out of <strong id="confirm-total-count">0</strong> questions.<br>
+        Once submitted, your answers cannot be modified.
+      </p>
+      <div style="display: flex; justify-content: center; gap: 1rem;">
+        <button class="btn btn-secondary" onclick="hideSubmitConfirm()">Return to Exam</button>
+        <button class="btn btn-danger" id="btn-final-submit" onclick="submitTest(false)">Confirm Submit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULT SCREEN -->
+  <div class="container" id="result-section" style="display: none;">
+    <div class="card" style="max-width: 800px; margin: 2rem auto; text-align: center; padding: 2.5rem 2rem;">
+      <div style="font-size: 3.5rem; margin-bottom: 0.5rem;">🎉</div>
+      <h2 class="card-title" style="font-size: 1.75rem;">Exam Successfully Submitted!</h2>
+      <p class="card-desc" id="result-status-msg">Your attempt has been securely recorded on the server.</p>
+
+      <div id="result-score-box" style="display: none; background: var(--primary-light); border: 2px solid var(--primary-border); border-radius: var(--radius-md); padding: 1.5rem; margin: 1.5rem 0;">
+        <div style="font-size: 0.9rem; text-transform: uppercase; font-weight: 700; color: var(--primary); letter-spacing: 0.05em;">Your Final Score</div>
+        <div style="font-size: 3rem; font-weight: 800; color: var(--primary);" id="result-score-display">-- / --</div>
+      </div>
+
+      <div id="result-pending-box" style="display: none; background: var(--info-bg); border-radius: var(--radius-md); padding: 1.25rem; margin: 1.5rem 0; color: var(--info);">
+        <strong>ℹ️ Result Note:</strong> Detailed solutions will be published once the instructor releases final grades.
+      </div>
+
+      <!-- Question Breakdown / Solutions Section -->
+      <div id="result-review-container" class="review-section" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 0.75rem; margin-bottom: 1rem;">
+          <h3 style="font-size: 1.3rem; font-weight: 800;">Question-by-Question Review</h3>
+          <span style="font-size: 0.85rem; color: var(--text-muted);">Green = Correct, Red = Wrong</span>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="review-stats-grid" id="result-review-stats">
+          <!-- Injected dynamically -->
+        </div>
+
+        <!-- Detailed Question Cards List -->
+        <div class="review-list" id="result-review-list">
+          <!-- Injected dynamically -->
+        </div>
+      </div>
+
+      <div style="margin-top: 2rem; border-top: 1px solid var(--border-color); padding-top: 1.5rem;">
+        <button class="btn btn-primary" onclick="backToDashboard()">Return to Dashboard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STANDALONE REVIEW MODAL (From Dashboard) -->
+  <div class="modal-overlay" id="review-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 800px; max-height: 90vh;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-review-title">Exam Review & Solutions</h3>
+        <button class="modal-close" onclick="closeReviewModal()">&times;</button>
+      </div>
+      <div id="modal-review-stats" class="review-stats-grid"></div>
+      <div id="modal-review-list" class="review-list" style="margin-top: 1rem;"></div>
+      <div style="text-align: right; margin-top: 1.5rem;">
+        <button class="btn btn-secondary" onclick="closeReviewModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MISSING CLASS & SECTION PROMPT MODAL (For existing students upon login) -->
+  <div class="modal-overlay" id="class-section-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Student Profile Details</h3>
+      </div>
+      <p style="font-size: 0.9rem; color: var(--text-muted); margin: 0.5rem 0 1.25rem 0; line-height: 1.5;">
+        Please provide your <strong>Class</strong> and <strong>Section</strong> to proceed to your examinations.
+      </p>
+      <form id="form-class-section" onsubmit="handleSaveClassSection(event)">
+        <div class="form-group">
+          <label class="form-label" for="prompt-class">Class</label>
+          <input class="form-input" type="text" id="prompt-class" placeholder="e.g. 10th" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="prompt-section">Section</label>
+          <input class="form-input" type="text" id="prompt-section" placeholder="e.g. A / B / C" required>
+        </div>
+        <button class="btn btn-primary" type="submit" id="btn-save-class-section" style="width: 100%; margin-top: 0.75rem;">
+          Save & Continue to Exams →
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Student portal script -->
+  <script src="student.js"></script>
+</body>
+</html>

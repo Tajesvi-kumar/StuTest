@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teacher / Admin Dashboard - MCQ Portal</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="shared.js"></script>
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="app-header">
+    <div style="display: flex; align-items: center; gap: 0.75rem;">
+      <a href="admin.html" class="brand-title">
+        <span>👨‍🏫</span>
+        <span>Teacher Dashboard</span>
+      </a>
+      <span class="brand-badge" style="background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border);">Admin Mode</span>
+    </div>
+    <div class="user-status">
+      <span class="user-name" id="admin-user-name">Loading...</span>
+      <a href="index.html" class="btn btn-secondary btn-sm">Student Portal</a>
+      <button class="btn btn-secondary btn-sm" onclick="logoutUser()">Logout</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Unconfigured Warning -->
+    <div id="admin-config-banner" style="display: none;" class="config-banner">
+      <strong>⚠️ Configuration Required:</strong>
+      Please configure <code>config.js</code> to enable admin dashboard capabilities.
+    </div>
+
+    <!-- Active Test Selector Bar -->
+    <div class="card" style="margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem;">
+      <div style="display: flex; align-items: center; gap: 0.75rem; flex: 1; min-width: 280px;">
+        <label for="global-test-select" style="font-weight: 700; font-size: 0.95rem; white-space: nowrap;">Selected Test:</label>
+        <select class="form-select" id="global-test-select" onchange="handleSelectTest(this.value)">
+          <option value="">-- Select a test --</option>
+        </select>
+      </div>
+
+      <div style="display: flex; gap: 0.75rem;">
+        <button class="btn btn-primary btn-sm" onclick="openCreateTestModal()">+ Create New Test</button>
+      </div>
+    </div>
+
+    <!-- Admin Navigation Tabs -->
+    <div class="admin-tabs">
+      <div class="admin-tab active" id="tab-btn-tests" onclick="switchAdminTab('tests')">📋 Tests Management</div>
+      <div class="admin-tab" id="tab-btn-questions" onclick="switchAdminTab('questions')">❓ Question Bank</div>
+      <div class="admin-tab" id="tab-btn-results" onclick="switchAdminTab('results')">📊 Student Results</div>
+    </div>
+
+    <!-- TAB 1: TESTS MANAGEMENT -->
+    <div id="tab-content-tests" class="admin-tab-pane">
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+          <div>
+            <h2 class="card-title" style="margin-bottom: 0.25rem;">All Examinations</h2>
+            <p class="card-desc">Create new tests, configure duration and violation limits, and toggle active status.</p>
+          </div>
+          <button class="btn btn-primary" onclick="openCreateTestModal()">+ Create Test</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Test Title</th>
+                <th>Duration</th>
+                <th>Max Violations</th>
+                <th>Show Score</th>
+                <th>Status</th>
+                <th>Questions</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tests-table-body">
+              <tr>
+                <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                  Loading tests...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: QUESTIONS MANAGEMENT -->
+    <div id="tab-content-questions" class="admin-tab-pane" style="display: none;">
+      <!-- Warning if selected test has 0 questions and is active -->
+      <div id="zero-questions-warning" style="display: none; background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); border-radius: var(--radius-sm); padding: 1rem; margin-bottom: 1rem;">
+        ⚠️ <strong>Notice:</strong> This test is currently <strong>Active</strong> but has <strong>0 questions</strong>! Students cannot start this test until questions are added.
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr; gap: 1.5rem;">
+        <!-- Single Question Add / Edit Form Card -->
+        <div class="card">
+          <h3 class="card-title" id="question-form-title">Add New Question</h3>
+          <p class="card-desc">Add questions individually via the form below or import in bulk using CSV.</p>
+
+          <form id="form-question" onsubmit="handleSaveQuestion(event)">
+            <input type="hidden" id="edit-question-id" value="">
+
+            <div class="form-group">
+              <label class="form-label" for="q-text-input">Question Statement</label>
+              <textarea class="form-textarea" id="q-text-input" rows="2" placeholder="e.g. What is the capital of France?" required></textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+              <div class="form-group">
+                <label class="form-label" for="q-opt-0">Option A</label>
+                <input class="form-input" type="text" id="q-opt-0" placeholder="Option A text" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="q-opt-1">Option B</label>
+                <input class="form-input" type="text" id="q-opt-1" placeholder="Option B text" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="q-opt-2">Option C</label>
+                <input class="form-input" type="text" id="q-opt-2" placeholder="Option C text" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="q-opt-3">Option D</label>
+                <input class="form-input" type="text" id="q-opt-3" placeholder="Option D text" required>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 0.5rem;">
+              <div class="form-group">
+                <label class="form-label" for="q-set-select">Exam Set</label>
+                <select class="form-select" id="q-set-select" required>
+                  <option value="A">Set A</option>
+                  <option value="B">Set B</option>
+                  <option value="C">Set C</option>
+                  <option value="D">Set D</option>
+                  <option value="ALL">Common to All Sets</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="q-correct-select">Correct Answer</label>
+                <select class="form-select" id="q-correct-select" required>
+                  <option value="0">Option A</option>
+                  <option value="1">Option B</option>
+                  <option value="2">Option C</option>
+                  <option value="3">Option D</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="q-marks-input">Marks / Points</label>
+                <input class="form-input" type="number" id="q-marks-input" value="1" min="1" required>
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 0.75rem; margin-top: 1rem;">
+              <button class="btn btn-primary" type="submit" id="btn-save-question">Save Question</button>
+              <button class="btn btn-secondary" type="button" id="btn-cancel-edit" style="display: none;" onclick="resetQuestionForm()">Cancel Edit</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- CSV Bulk Import Card -->
+        <div class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+            <div>
+              <h3 class="card-title" style="margin-bottom: 0.2rem;">Bulk Import Questions (CSV)</h3>
+              <p class="card-desc">Upload a CSV file or paste formatted CSV data to import multiple questions at once.</p>
+            </div>
+            <a href="sample_questions.csv" download="sample_questions.csv" class="btn btn-secondary btn-sm">
+              📥 Download Sample CSV
+            </a>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr; gap: 1rem;">
+            <div class="form-group">
+              <label class="form-label" for="csv-file-input">Select CSV File</label>
+              <input type="file" id="csv-file-input" accept=".csv" class="form-input" onchange="handleCsvFile(event)">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="csv-paste-area">Or Paste CSV Data Below (Set,Question,A,B,C,D,Correct,Marks)</label>
+              <textarea class="form-textarea" id="csv-paste-area" rows="3" placeholder="Set,Question,A,B,C,D,Correct,Marks&#10;A,What is 2 + 2?,3,4,5,6,B,1&#10;B,What is 5 x 5?,20,25,30,35,B,1"></textarea>
+            </div>
+
+            <div>
+              <button class="btn btn-secondary btn-sm" onclick="previewPastedCsv()">Preview CSV</button>
+              <button class="btn btn-success btn-sm" id="btn-import-csv" style="display: none;" onclick="importParsedCsv()">
+                Import Valid Questions (<span id="import-count-label">0</span>)
+              </button>
+            </div>
+
+            <!-- CSV Preview Box -->
+            <div id="csv-preview-box" style="display: none; margin-top: 0.75rem;">
+              <div id="csv-summary-badge" style="margin-bottom: 0.5rem;"></div>
+              <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
+                <table class="data-table" style="font-size: 0.8rem;">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Question</th>
+                      <th>Options (A / B / C / D)</th>
+                      <th>Correct</th>
+                      <th>Marks</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="csv-preview-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Questions List for Selected Test -->
+        <div class="card">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+            <h3 class="card-title" style="margin-bottom: 0;">Questions in this Test (<span id="q-total-count">0</span>)</h3>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <label for="filter-set-select" style="font-size: 0.85rem; font-weight: 600;">Filter Set:</label>
+              <select class="form-select" id="filter-set-select" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.85rem;" onchange="filterQuestionsBySet(this.value)">
+                <option value="ALL">All Sets</option>
+                <option value="A">Set A</option>
+                <option value="B">Set B</option>
+                <option value="C">Set C</option>
+                <option value="D">Set D</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 40px;">#</th>
+                  <th>Set</th>
+                  <th>Question</th>
+                  <th>Options</th>
+                  <th>Correct Answer</th>
+                  <th>Marks</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="questions-table-body">
+                <tr>
+                  <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                    Please select a test above.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: RESULTS MANAGEMENT -->
+    <div id="tab-content-results" class="admin-tab-pane" style="display: none;">
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+          <div>
+            <h2 class="card-title" style="margin-bottom: 0.25rem;">Student Submissions & Proctoring Results</h2>
+            <p class="card-desc">Review test scores, security violations, auto-submissions, and export reports.</p>
+          </div>
+          <button class="btn btn-secondary" onclick="exportResultsCSV()">📥 Export Results CSV</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Student Name</th>
+                <th>Class & Section</th>
+                <th>Assigned Set</th>
+                <th>Score</th>
+                <th>Percentage</th>
+                <th>Violations</th>
+                <th>Auto-Submitted</th>
+                <th>Late</th>
+                <th>Submitted At</th>
+                <th style="text-align: right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="results-table-body">
+              <tr>
+                <td colspan="10" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+                  Please select a test above.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CREATE / EDIT TEST MODAL -->
+  <div class="modal-overlay" id="test-modal" style="display: none;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title" id="test-modal-title">Create New Examination</h3>
+        <button class="modal-close" onclick="closeTestModal()">&times;</button>
+      </div>
+
+      <form id="form-test" onsubmit="handleSaveTest(event)">
+        <input type="hidden" id="modal-test-id" value="">
+
+        <div class="form-group">
+          <label class="form-label" for="test-title-input">Examination Title</label>
+          <input class="form-input" type="text" id="test-title-input" placeholder="e.g. Computer Science Quiz - Midterm" required>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group">
+            <label class="form-label" for="test-duration-input">Duration (Minutes)</label>
+            <input class="form-input" type="number" id="test-duration-input" value="30" min="1" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="test-violations-input">Max Violations Permitted</label>
+            <input class="form-input" type="number" id="test-violations-input" value="3" min="0" required>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 2rem; margin: 1rem 0;">
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+            <input type="checkbox" id="test-active-input" checked style="width: 1.1rem; height: 1.1rem; accent-color: var(--primary);">
+            <span>Is Active (Visible to students)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.9rem;">
+            <input type="checkbox" id="test-showscore-input" checked style="width: 1.1rem; height: 1.1rem; accent-color: var(--primary);">
+            <span>Show Score to Student Upon Submission</span>
+          </label>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem;">
+          <button class="btn btn-secondary" type="button" onclick="closeTestModal()">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="btn-save-test">Save Examination</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- STUDENT PAPER INSPECTION MODAL -->
+  <div class="modal-overlay" id="paper-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 850px; max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="paper-modal-title">Student Examination Paper</h3>
+          <p id="paper-modal-subtitle" style="font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0 0 0;"></p>
+        </div>
+        <button class="modal-close" onclick="closePaperModal()">&times;</button>
+      </div>
+
+      <!-- Stats Summary Grid -->
+      <div id="paper-modal-stats" class="review-stats-grid" style="padding: 1rem 0; border-bottom: 1px solid var(--border-color); margin: 0.5rem 0;"></div>
+
+      <!-- Scrollable Questions List -->
+      <div id="paper-modal-list" style="overflow-y: auto; padding-top: 1rem; display: flex; flex-direction: column; gap: 1rem; flex: 1;">
+        <!-- Question review cards injected here -->
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; padding-top: 1rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
+        <button class="btn btn-secondary" onclick="closePaperModal()">Close Paper</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "studenttest",
+  "version": "1.0.0",
+  "description": "A secure, modern, mobile-friendly MCQ Exam Portal with client-side anti-cheat detection, server-side grading, and a dedicated Teacher Dashboard for managing tests, bulk-importing questions (via CSV), and reviewing student results.",
+  "main": "admin.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

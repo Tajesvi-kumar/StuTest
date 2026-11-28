@@ -1,0 +1,10 @@
+Set,Question,A,B,C,D,Correct,Marks
+A,What is the chemical symbol of Gold?,Au,Ag,Fe,Cu,A,1
+A,What is 2 + 2?,3,4,5,6,B,1
+B,What is the chemical symbol of Silver?,Au,Ag,Fe,Cu,B,1
+B,What is 5 x 5?,20,25,30,35,B,1
+C,What is the chemical symbol of Iron?,Au,Ag,Fe,Cu,C,1
+C,What is 10 / 2?,4,5,6,7,B,1
+D,What is the chemical symbol of Copper?,Au,Ag,Fe,Cu,D,1
+D,What is 9 + 10?,18,19,20,21,B,1
+ALL,What is the capital of India?,Mumbai,Kolkata,New Delhi,Chennai,C,1
