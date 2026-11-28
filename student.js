@@ -204,18 +204,18 @@ async function handleSignup(e) {
 
     // 1. Try registration through backend endpoint (Node.js server)
     try {
-      const regRes = await fetch('/api/register', {
+      const regRes = await fetch(apiUrl('/api/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullName, email, password, className, section })
       });
 
-      if (regRes.ok) {
-        const regData = await regRes.json();
-        if (regData.error) throw new Error(regData.error);
-      } else {
+      const regType = regRes.headers.get('content-type') || '';
+      if (!regRes.ok || regType.indexOf('application/json') === -1) {
         throw new Error('Backend API unavailable, switching to direct Supabase sign up');
       }
+      const regData = await regRes.json();
+      if (regData.error) throw new Error(regData.error);
     } catch (apiErr) {
       // 2. Fallback to direct client-side Supabase sign up (for Firebase Hosting / Static deployments)
       const { data: suData, error: suErr } = await sb.auth.signUp({
@@ -424,15 +424,43 @@ async function loadAvailableTests() {
 
   try {
     // 1. Fetch tests (RLS automatically filters is_active or admin)
-    const { data: tests, error: testsErr } = await sb
-      .from('tests')
-      .select('id, title, duration_minutes, max_violations, is_active, show_score, created_at')
-      .order('created_at', { ascending: false });
+    let tests = [];
+    try {
+      const { data, error } = await sb
+        .from('tests')
+        .select('id, title, target_class, duration_minutes, max_violations, is_active, show_score, created_at')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      tests = data || [];
+    } catch (e) {
+      // Fallback if target_class column not added yet
+      const { data, error } = await sb
+        .from('tests')
+        .select('id, title, duration_minutes, max_violations, is_active, show_score, created_at')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      tests = data || [];
+    }
 
-    if (testsErr) throw testsErr;
-    activeTests = tests || [];
+    // 2. Filter tests for the logged-in student's Class
+    const userRole = (currentProfile && currentProfile.role) || 'student';
+    const userClass = (currentProfile && currentProfile.class_name) || (currentUser && currentUser.user_metadata && currentUser.user_metadata.class_name) || '';
 
-    // 2. Fetch student's own attempts
+    activeTests = (tests || []).filter(test => {
+      if (userRole === 'admin') return true; // Teachers see all tests
+
+      const target = test.target_class || 'ALL';
+      if (target === 'ALL') return true; // Open to all classes
+
+      const studentNum = String(userClass).replace(/\D/g, '');
+      const targetNum = String(target).replace(/\D/g, '');
+      if (studentNum && targetNum) {
+        return studentNum === targetNum;
+      }
+      return target.toLowerCase() === String(userClass).toLowerCase();
+    });
+
+    // 3. Fetch student's own attempts
     const { data: attempts, error: attErr } = await sb
       .from('attempts')
       .select('id, test_id, started_at, submitted_at, score, total, violations, auto_submitted');
@@ -505,13 +533,20 @@ function renderTestsGrid() {
       `;
     }
 
+    const classBadge = test.target_class && test.target_class !== 'ALL'
+      ? `<span class="badge badge-info" style="font-weight: 700;">Class ${escapeHtml(test.target_class)}</span>`
+      : `<span class="badge badge-secondary">All Classes</span>`;
+
     card.innerHTML = `
       <div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
-          <h3 style="font-size: 1.15rem; font-weight: 700;">${escapeHtml(test.title)}</h3>
-          ${statusBadgeHtml}
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; flex-wrap: wrap;">
+          <h3 style="font-size: 1.15rem; font-weight: 700; margin: 0;">${escapeHtml(test.title)}</h3>
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            ${classBadge}
+            ${statusBadgeHtml}
+          </div>
         </div>
-        <div class="test-meta">
+        <div class="test-meta" style="margin-top: 0.5rem;">
           <span>⏱️ ${test.duration_minutes} Minutes</span>
           <span>•</span>
           <span>⚠️ Max Violations: ${test.max_violations}</span>
@@ -745,8 +780,6 @@ function renderCurrentQuestion() {
     optionsContainer.appendChild(item);
   });
 
-  // Update navigation buttons
-  document.getElementById('btn-prev-q').disabled = currentQuestionIndex === 0;
   const nextBtn = document.getElementById('btn-next-q');
   if (currentQuestionIndex === total - 1) {
     nextBtn.textContent = 'Review & Submit →';
@@ -784,8 +817,9 @@ function clearCurrentSelection() {
  * Navigate to Prev / Next question
  */
 function navigateQuestion(delta) {
+  if (delta < 1) return;
   const newIndex = currentQuestionIndex + delta;
-  if (newIndex >= 0 && newIndex < testQuestions.length) {
+  if (newIndex < testQuestions.length) {
     currentQuestionIndex = newIndex;
     renderCurrentQuestion();
   }
@@ -795,7 +829,8 @@ function navigateQuestion(delta) {
  * Jump to a specific question via Palette
  */
 function jumpToQuestion(index) {
-  if (index >= 0 && index < testQuestions.length) {
+  if (index !== currentQuestionIndex + 1) return;
+  if (index < testQuestions.length) {
     currentQuestionIndex = index;
     renderCurrentQuestion();
   }
@@ -813,7 +848,9 @@ function renderQuestionPalette() {
     btn.className = 'palette-btn';
     btn.id = `palette-btn-${idx}`;
     btn.textContent = idx + 1;
-    btn.onclick = () => jumpToQuestion(idx);
+    btn.type = 'button';
+    btn.disabled = true;
+    btn.title = 'Questions open only in order. You cannot go back.';
     grid.appendChild(btn);
   });
 

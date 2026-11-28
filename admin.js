@@ -8,6 +8,8 @@ let adminProfile = null;
 let allTests = [];
 let selectedTestId = null;
 let selectedSetFilter = 'ALL';
+let selectedTestClassFilter = 'ALL';
+let lastCountsMap = {};
 let currentQuestions = [];
 let currentResults = [];
 let parsedCsvQuestions = [];
@@ -82,28 +84,43 @@ async function loadAllTests() {
   if (!sb) return;
 
   try {
-    // 1. Fetch tests
-    const { data: tests, error } = await sb
-      .from('tests')
-      .select('id, title, duration_minutes, max_violations, is_active, show_score, created_at')
-      .order('created_at', { ascending: false });
+    // 1. Fetch tests (support target_class column)
+    let tests = [];
+    try {
+      const { data, error } = await sb
+        .from('tests')
+        .select('id, title, target_class, duration_minutes, max_violations, is_active, show_score, created_at')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      tests = data || [];
+    } catch (e) {
+      // Fallback if target_class column not created yet
+      const { data, error } = await sb
+        .from('tests')
+        .select('id, title, duration_minutes, max_violations, is_active, show_score, created_at')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      tests = data || [];
+    }
 
-    if (error) throw error;
-    allTests = tests || [];
+    allTests = (tests || []).map(t => ({
+      ...t,
+      target_class: t.target_class || 'ALL'
+    }));
 
     // 2. Fetch question count per test
     const { data: qCounts, error: qErr } = await sb
       .from('questions')
       .select('test_id');
 
-    const countsMap = {};
+    lastCountsMap = {};
     if (!qErr && qCounts) {
       qCounts.forEach(q => {
-        countsMap[q.test_id] = (countsMap[q.test_id] || 0) + 1;
+        lastCountsMap[q.test_id] = (lastCountsMap[q.test_id] || 0) + 1;
       });
     }
 
-    renderTestsTable(countsMap);
+    renderTestsTable(lastCountsMap);
     populateTestSelector();
 
     // If no test is selected yet, select the first one
@@ -120,26 +137,43 @@ async function loadAllTests() {
 }
 
 /**
+ * Filter Tests Table by Target Class (Class 1 to 10)
+ */
+function handleFilterTestsByClass(classVal) {
+  selectedTestClassFilter = classVal;
+  renderTestsTable(lastCountsMap);
+}
+
+/**
  * Render Tests Table in Tab 1
  */
 function renderTestsTable(countsMap) {
   const tbody = document.getElementById('tests-table-body');
   tbody.innerHTML = '';
 
-  if (allTests.length === 0) {
+  const filteredTests = allTests.filter(test => {
+    if (selectedTestClassFilter === 'ALL') return true;
+    return (test.target_class || 'ALL') === selectedTestClassFilter;
+  });
+
+  if (filteredTests.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">
-          No tests available. Click "+ Create Test" above to create your first examination.
+        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+          No tests found for ${selectedTestClassFilter === 'ALL' ? 'any class' : 'Class ' + selectedTestClassFilter}. Click "+ Create Test" above to prepare an examination.
         </td>
       </tr>
     `;
     return;
   }
 
-  allTests.forEach(test => {
+  filteredTests.forEach(test => {
     const qCount = countsMap[test.id] || 0;
     const isZeroActive = test.is_active && qCount === 0;
+
+    const classBadgeHtml = test.target_class && test.target_class !== 'ALL'
+      ? `<span class="badge badge-info" style="font-weight: 700;">Class ${escapeHtml(test.target_class)}</span>`
+      : `<span class="badge badge-secondary">All Classes</span>`;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
@@ -147,6 +181,7 @@ function renderTestsTable(countsMap) {
         <strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(test.title)}</strong>
         ${isZeroActive ? '<br><span class="badge badge-danger" style="margin-top: 4px;">⚠️ Active with 0 questions!</span>' : ''}
       </td>
+      <td>${classBadgeHtml}</td>
       <td>${test.duration_minutes} Mins</td>
       <td>${test.max_violations}</td>
       <td>
@@ -191,7 +226,8 @@ function populateTestSelector() {
   allTests.forEach(test => {
     const opt = document.createElement('option');
     opt.value = test.id;
-    opt.textContent = `${test.title} (${test.is_active ? 'Active' : 'Inactive'})`;
+    const classLabel = test.target_class && test.target_class !== 'ALL' ? `[Class ${test.target_class}] ` : '';
+    opt.textContent = `${classLabel}${test.title} (${test.is_active ? 'Active' : 'Inactive'})`;
     if (test.id === selectedTestId) {
       opt.selected = true;
     }
@@ -246,6 +282,9 @@ function openCreateTestModal() {
   document.getElementById('test-modal-title').textContent = 'Create New Examination';
   document.getElementById('modal-test-id').value = '';
   document.getElementById('test-title-input').value = '';
+  if (document.getElementById('test-class-select')) {
+    document.getElementById('test-class-select').value = selectedTestClassFilter !== 'ALL' ? selectedTestClassFilter : 'ALL';
+  }
   document.getElementById('test-duration-input').value = 30;
   document.getElementById('test-violations-input').value = 3;
   document.getElementById('test-active-input').checked = true;
@@ -260,6 +299,9 @@ function openEditTestModal(testId) {
   document.getElementById('test-modal-title').textContent = 'Edit Examination';
   document.getElementById('modal-test-id').value = test.id;
   document.getElementById('test-title-input').value = test.title;
+  if (document.getElementById('test-class-select')) {
+    document.getElementById('test-class-select').value = test.target_class || 'ALL';
+  }
   document.getElementById('test-duration-input').value = test.duration_minutes;
   document.getElementById('test-violations-input').value = test.max_violations;
   document.getElementById('test-active-input').checked = test.is_active;
@@ -278,6 +320,7 @@ async function handleSaveTest(e) {
 
   const testId = document.getElementById('modal-test-id').value;
   const title = document.getElementById('test-title-input').value.trim();
+  const target_class = document.getElementById('test-class-select') ? document.getElementById('test-class-select').value : 'ALL';
   const duration_minutes = parseInt(document.getElementById('test-duration-input').value, 10);
   const max_violations = parseInt(document.getElementById('test-violations-input').value, 10);
   const is_active = document.getElementById('test-active-input').checked;
@@ -289,22 +332,52 @@ async function handleSaveTest(e) {
   try {
     if (testId) {
       // Update
-      const { error } = await sb
-        .from('tests')
-        .update({ title, duration_minutes, max_violations, is_active, show_score })
-        .eq('id', testId);
-      if (error) throw error;
+      let err = null;
+      try {
+        const res = await sb
+          .from('tests')
+          .update({ title, target_class, duration_minutes, max_violations, is_active, show_score })
+          .eq('id', testId);
+        err = res.error;
+      } catch (e) { err = e; }
+
+      // Fallback if target_class column doesn't exist yet
+      if (err) {
+        const { error: fbErr } = await sb
+          .from('tests')
+          .update({ title, duration_minutes, max_violations, is_active, show_score })
+          .eq('id', testId);
+        if (fbErr) throw fbErr;
+      }
+
       toast('Examination updated successfully!', 'success');
     } else {
       // Create
-      const { data, error } = await sb
-        .from('tests')
-        .insert([{ title, duration_minutes, max_violations, is_active, show_score }])
-        .select()
-        .single();
-      if (error) throw error;
+      let newTest = null;
+      try {
+        const res = await sb
+          .from('tests')
+          .insert([{ title, target_class, duration_minutes, max_violations, is_active, show_score }])
+          .select()
+          .single();
+        if (!res.error && res.data) {
+          newTest = res.data;
+        } else if (res.error) {
+          throw res.error;
+        }
+      } catch (e) {
+        // Fallback without target_class
+        const { data, error } = await sb
+          .from('tests')
+          .insert([{ title, duration_minutes, max_violations, is_active, show_score }])
+          .select()
+          .single();
+        if (error) throw error;
+        newTest = data;
+      }
+
       toast('New examination created successfully!', 'success');
-      selectedTestId = data.id;
+      if (newTest) selectedTestId = newTest.id;
     }
 
     closeTestModal();

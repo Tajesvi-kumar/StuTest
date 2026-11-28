@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vasai Virar City Municipal Corporation - MCQ Exam Portal</title>
   <link rel="icon" type="image/jpeg" href="logo.jpg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
   <!-- Supabase JS v2 from CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <script src="shared.js"></script>
+  <script src="config.js?v=3"></script>
+  <script src="shared.js?v=3"></script>
 </head>
 <body>
 
@@ -79,11 +79,28 @@
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
           <div class="form-group">
             <label class="form-label" for="signup-class">Class</label>
-            <input class="form-input" type="text" id="signup-class" placeholder="e.g. 10th" required>
+            <select class="form-select" id="signup-class" required>
+              <option value="">-- Select Class --</option>
+              <option value="1">Class 1</option>
+              <option value="2">Class 2</option>
+              <option value="3">Class 3</option>
+              <option value="4">Class 4</option>
+              <option value="5">Class 5</option>
+              <option value="6">Class 6</option>
+              <option value="7">Class 7</option>
+              <option value="8">Class 8</option>
+              <option value="9">Class 9</option>
+              <option value="10">Class 10</option>
+            </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="signup-section">Section</label>
-            <input class="form-input" type="text" id="signup-section" placeholder="e.g. A / B / C" required>
+            <select class="form-select" id="signup-section" required>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+              <option value="C">Section C</option>
+              <option value="D">Section D</option>
+            </select>
           </div>
         </div>
         <div class="form-group">
@@ -139,6 +156,7 @@
           <li><strong>Exiting Full Screen:</strong> Exiting full screen mode will increment your security violation counter.</li>
           <li>Right-click, copy, paste, text selection, and developer shortcuts (F12, Inspect) are disabled.</li>
           <li>If violations exceed the permitted limit, the exam will <strong>automatically submit</strong> immediately.</li>
+          <li>You <strong>cannot go back</strong> to a previous question. Only Next is allowed.</li>
         </ul>
 
         <div style="background: var(--warning-bg); border: 1px solid var(--warning-border); padding: 0.75rem 1rem; border-radius: 4px; font-size: 0.85rem; color: var(--warning);">
@@ -203,10 +221,6 @@
 
         <!-- Question Navigation Bar -->
         <div class="q-footer">
-          <button class="btn btn-secondary" id="btn-prev-q" onclick="navigateQuestion(-1)">
-            ← Previous
-          </button>
-          
           <button class="btn btn-secondary btn-sm" onclick="clearCurrentSelection()">
             Clear Selection
           </button>
@@ -348,13 +362,32 @@
         Please provide your <strong>Class</strong> and <strong>Section</strong> to proceed to your examinations.
       </p>
       <form id="form-class-section" onsubmit="handleSaveClassSection(event)">
-        <div class="form-group">
-          <label class="form-label" for="prompt-class">Class</label>
-          <input class="form-input" type="text" id="prompt-class" placeholder="e.g. 10th" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="prompt-section">Section</label>
-          <input class="form-input" type="text" id="prompt-section" placeholder="e.g. A / B / C" required>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="prompt-class">Class</label>
+            <select class="form-select" id="prompt-class" required>
+              <option value="">-- Select Class --</option>
+              <option value="1">Class 1</option>
+              <option value="2">Class 2</option>
+              <option value="3">Class 3</option>
+              <option value="4">Class 4</option>
+              <option value="5">Class 5</option>
+              <option value="6">Class 6</option>
+              <option value="7">Class 7</option>
+              <option value="8">Class 8</option>
+              <option value="9">Class 9</option>
+              <option value="10">Class 10</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="prompt-section">Section</label>
+            <select class="form-select" id="prompt-section" required>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+              <option value="C">Section C</option>
+              <option value="D">Section D</option>
+            </select>
+          </div>
         </div>
         <button class="btn btn-primary" type="submit" id="btn-save-class-section" style="width: 100%; margin-top: 0.75rem;">
           Save & Continue to Exams →
@@ -364,6 +397,6 @@
   </div>
 
   <!-- Student portal script -->
-  <script src="student.js"></script>
+  <script src="student.js?v=4"></script>
 </body>
 </html>
