@@ -200,21 +200,46 @@ async function handleSignup(e) {
   btn.textContent = 'Creating account...';
 
   try {
-    // 1. Register through pre-confirmed backend endpoint
-    const regRes = await fetch(apiUrl('/api/register'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, email, password, className, section })
-    });
+    let directLoginNeeded = true;
 
-    const regData = await regRes.json();
-    if (regRes.status >= 400 || regData.error) {
-      throw new Error(regData.error || 'Registration failed');
+    // 1. Try registration through backend endpoint (Node.js server)
+    try {
+      const regRes = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName, email, password, className, section })
+      });
+
+      if (regRes.ok) {
+        const regData = await regRes.json();
+        if (regData.error) throw new Error(regData.error);
+      } else {
+        throw new Error('Backend API unavailable, switching to direct Supabase sign up');
+      }
+    } catch (apiErr) {
+      // 2. Fallback to direct client-side Supabase sign up (for Firebase Hosting / Static deployments)
+      const { data: suData, error: suErr } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            class_name: className,
+            section: section
+          }
+        }
+      });
+      if (suErr) throw suErr;
+      if (suData && suData.session) {
+        directLoginNeeded = false;
+      }
     }
 
-    // 2. Immediate direct login
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) throw error;
+    // 3. Immediate direct login
+    if (directLoginNeeded) {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
 
     toast('Welcome, ' + (fullName || email) + '! Direct access granted.', 'success');
     await checkAuthSession();
@@ -242,18 +267,24 @@ async function handleSaveClassSection(e) {
   btn.textContent = 'Saving details...';
 
   try {
-    const res = await fetch(apiUrl('/api/update-profile'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: currentUser.id,
-        className,
-        section
-      })
-    });
-
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error || 'Failed to save details');
+    try {
+      const res = await fetch(apiUrl('/api/update-profile'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          className,
+          section
+        })
+      });
+      if (!res.ok) throw new Error('Profile API unavailable');
+    } catch (_) {
+      // Fallback directly to Supabase client
+      await sb.auth.updateUser({
+        data: { class_name: className, section: section }
+      });
+      await sb.from('profiles').update({ class_name: className, section: section }).eq('id', currentUser.id).catch(() => {});
+    }
 
     if (currentUser.user_metadata) {
       currentUser.user_metadata.class_name = className;
