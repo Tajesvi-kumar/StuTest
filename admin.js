@@ -129,7 +129,7 @@ function closeAddClassModal() {
 }
 
 /**
- * Render chips of currently available classes with delete button for custom classes
+ * Render chips of currently available classes with delete button for any class
  */
 function renderClassesChips(classesList) {
   const container = document.getElementById('classes-chips-list');
@@ -137,21 +137,34 @@ function renderClassesChips(classesList) {
   const classes = classesList || getCachedClasses();
   container.innerHTML = '';
 
-  classes.forEach(c => {
-    const isDefault = DEFAULT_PORTAL_CLASSES.some(def => isClassMatch(def, c));
-    const chip = document.createElement('div');
-    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+  if (classes.length === 0) {
+    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 0.5rem;">No classes configured. Add one above or reset to defaults.</span>';
+    return;
+  }
 
-    if (isDefault) {
-      chip.innerHTML = `<span>${escapeHtml(c)}</span>`;
-    } else {
-      chip.innerHTML = `
-        <span><strong>${escapeHtml(c)}</strong></span>
-        <button type="button" onclick="handleDeleteClass('${escapeHtml(c)}')" title="Delete custom class" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 2px;">&times;</button>
-      `;
-    }
+  classes.forEach(c => {
+    const chip = document.createElement('div');
+    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+    chip.innerHTML = `
+      <span>${escapeHtml(c)}</span>
+      <button type="button" onclick="handleDeleteClass('${escapeHtml(c)}')" title="Remove ${escapeHtml(c)}" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1.15rem; line-height: 1; padding: 0 0 0 4px; display: inline-flex; align-items: center;" onmouseover="this.style.opacity='0.6'" onmouseout="this.style.opacity='1'">&times;</button>
+    `;
     container.appendChild(chip);
   });
+}
+
+/**
+ * Reset Classes to Defaults
+ */
+async function handleResetClassesToDefaults() {
+  if (!confirm('Are you sure you want to reset the classes list to default (Class 1 to 10)?')) return;
+  try {
+    await resetGlobalClassesToDefaults();
+    await refreshAdminClassDropdowns();
+    toast('Classes reset to defaults (Class 1 to 10)!', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 /**
@@ -242,7 +255,7 @@ function closeAddSchoolModal() {
 }
 
 /**
- * Render participating schools as chips with delete option for custom schools
+ * Render participating schools as chips with delete option for any school
  */
 function renderSchoolsChips(schoolsList) {
   const container = document.getElementById('schools-chips-list');
@@ -250,21 +263,34 @@ function renderSchoolsChips(schoolsList) {
   const schools = schoolsList || getCachedSchools();
   container.innerHTML = '';
 
-  schools.forEach(s => {
-    const isDefault = DEFAULT_PORTAL_SCHOOLS.some(def => def.toLowerCase() === s.toLowerCase());
-    const chip = document.createElement('div');
-    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+  if (schools.length === 0) {
+    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 0.5rem;">No schools configured. Add participating schools above or reset to defaults.</span>';
+    return;
+  }
 
-    if (isDefault) {
-      chip.innerHTML = `<span>🏫 ${escapeHtml(s)}</span>`;
-    } else {
-      chip.innerHTML = `
-        <span>🏫 <strong>${escapeHtml(s)}</strong></span>
-        <button type="button" onclick="handleDeleteSchool('${escapeHtml(s)}')" title="Delete custom school" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 2px;">&times;</button>
-      `;
-    }
+  schools.forEach(s => {
+    const chip = document.createElement('div');
+    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.8rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+    chip.innerHTML = `
+      <span>🏫 <strong>${escapeHtml(s)}</strong></span>
+      <button type="button" onclick="handleDeleteSchool('${escapeHtml(s)}')" title="Remove ${escapeHtml(s)}" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1.15rem; line-height: 1; padding: 0 0 0 4px; display: inline-flex; align-items: center;" onmouseover="this.style.opacity='0.6'" onmouseout="this.style.opacity='1'">&times;</button>
+    `;
     container.appendChild(chip);
   });
+}
+
+/**
+ * Reset Schools to Defaults
+ */
+async function handleResetSchoolsToDefaults() {
+  if (!confirm('Are you sure you want to reset participating schools to defaults?')) return;
+  try {
+    await resetGlobalSchoolsToDefaults();
+    await refreshAdminSchoolDropdowns();
+    toast('Schools reset to defaults!', 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 /**

@@ -279,7 +279,8 @@ function getCachedClasses() {
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch (e) {}
-  return [...DEFAULT_PORTAL_CLASSES];
+  const removed = getRemovedClasses().map(r => r.toLowerCase());
+  return DEFAULT_PORTAL_CLASSES.filter(c => !removed.includes(c.toLowerCase()));
 }
 
 /**
@@ -292,16 +293,34 @@ function setCachedClasses(classesList) {
 }
 
 /**
+ * Removed classes tracking
+ */
+function getRemovedClasses() {
+  try {
+    const raw = localStorage.getItem('stutest_removed_classes');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return [];
+}
+
+function setRemovedClasses(list) {
+  try {
+    localStorage.setItem('stutest_removed_classes', JSON.stringify(list));
+  } catch (_) {}
+}
+
+/**
  * Fetch all classes across Supabase, Local Node Server, and Tests table
  */
 async function fetchGlobalClasses() {
-  const classSet = new Set(DEFAULT_PORTAL_CLASSES);
+  const removed = getRemovedClasses().map(r => r.toLowerCase());
+  const classSet = new Set(DEFAULT_PORTAL_CLASSES.filter(c => !removed.includes(c.toLowerCase())));
 
   // 1. Load from localStorage cache first
   const cached = getCachedClasses();
   cached.forEach(c => {
     const f = formatClassName(c);
-    if (f) classSet.add(f);
+    if (f && !removed.includes(f.toLowerCase())) classSet.add(f);
   });
 
   // 2. Try fetching from Node backend API /api/classes if running
@@ -312,7 +331,7 @@ async function fetchGlobalClasses() {
       if (Array.isArray(data)) {
         data.forEach(c => {
           const f = formatClassName(c);
-          if (f) classSet.add(f);
+          if (f && !removed.includes(f.toLowerCase())) classSet.add(f);
         });
       }
     }
@@ -332,7 +351,7 @@ async function fetchGlobalClasses() {
         data.forEach(row => {
           if (row && row.name) {
             const f = formatClassName(row.name);
-            if (f) classSet.add(f);
+            if (f && !removed.includes(f.toLowerCase())) classSet.add(f);
           }
         });
       }
@@ -348,7 +367,7 @@ async function fetchGlobalClasses() {
         testClasses.forEach(t => {
           if (t && t.target_class && t.target_class !== 'ALL') {
             const f = formatClassName(t.target_class);
-            if (f) classSet.add(f);
+            if (f && !removed.includes(f.toLowerCase())) classSet.add(f);
           }
         });
       }
@@ -379,6 +398,11 @@ async function addGlobalClass(name) {
   if (!cleanName) {
     throw new Error('Class or Course name cannot be empty');
   }
+
+  // Un-remove if was previously removed
+  let removed = getRemovedClasses();
+  removed = removed.filter(r => !isClassMatch(r, cleanName));
+  setRemovedClasses(removed);
 
   // Update localStorage cache immediately
   const current = getCachedClasses();
@@ -412,12 +436,17 @@ async function addGlobalClass(name) {
 }
 
 /**
- * Remove a custom class globally
+ * Remove any class globally (including default or custom)
  */
 async function removeGlobalClass(name) {
   const cleanName = formatClassName(name);
-  if (DEFAULT_PORTAL_CLASSES.some(c => isClassMatch(c, cleanName))) {
-    throw new Error('Default classes (Class 1 to 10) cannot be removed');
+  if (!cleanName) return getCachedClasses();
+
+  // Add to removed classes tracking
+  const removed = getRemovedClasses();
+  if (!removed.some(r => isClassMatch(r, cleanName))) {
+    removed.push(cleanName.toLowerCase());
+    setRemovedClasses(removed);
   }
 
   // Update localStorage
@@ -445,6 +474,15 @@ async function removeGlobalClass(name) {
     } catch (_) {}
   }
 
+  return await fetchGlobalClasses();
+}
+
+/**
+ * Reset classes list to default Class 1 to 10
+ */
+async function resetGlobalClassesToDefaults() {
+  setRemovedClasses([]);
+  setCachedClasses([...DEFAULT_PORTAL_CLASSES]);
   return await fetchGlobalClasses();
 }
 
@@ -536,7 +574,8 @@ function getCachedSchools() {
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch (e) {}
-  return [...DEFAULT_PORTAL_SCHOOLS];
+  const removed = getRemovedSchools().map(r => r.toLowerCase());
+  return DEFAULT_PORTAL_SCHOOLS.filter(s => !removed.includes(s.toLowerCase()));
 }
 
 /**
@@ -549,16 +588,34 @@ function setCachedSchools(schoolsList) {
 }
 
 /**
+ * Removed schools tracking
+ */
+function getRemovedSchools() {
+  try {
+    const raw = localStorage.getItem('stutest_removed_schools');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return [];
+}
+
+function setRemovedSchools(list) {
+  try {
+    localStorage.setItem('stutest_removed_schools', JSON.stringify(list));
+  } catch (_) {}
+}
+
+/**
  * Fetch all schools across Supabase, Local Node Server, and student profiles
  */
 async function fetchGlobalSchools() {
-  const schoolSet = new Set(DEFAULT_PORTAL_SCHOOLS);
+  const removed = getRemovedSchools().map(r => r.toLowerCase());
+  const schoolSet = new Set(DEFAULT_PORTAL_SCHOOLS.filter(s => !removed.includes(s.toLowerCase())));
 
   // 1. Load cached
   const cached = getCachedSchools();
   cached.forEach(s => {
     const trimmed = (s || '').trim();
-    if (trimmed) schoolSet.add(trimmed);
+    if (trimmed && !removed.includes(trimmed.toLowerCase())) schoolSet.add(trimmed);
   });
 
   // 2. Try Node backend API /api/schools
@@ -569,7 +626,7 @@ async function fetchGlobalSchools() {
       if (Array.isArray(data)) {
         data.forEach(s => {
           const trimmed = (s || '').trim();
-          if (trimmed) schoolSet.add(trimmed);
+          if (trimmed && !removed.includes(trimmed.toLowerCase())) schoolSet.add(trimmed);
         });
       }
     }
@@ -587,7 +644,10 @@ async function fetchGlobalSchools() {
       if (!error && Array.isArray(data)) {
         data.forEach(row => {
           if (row && row.name) {
-            schoolSet.add(row.name.trim());
+            const trimmed = row.name.trim();
+            if (trimmed && !removed.includes(trimmed.toLowerCase())) {
+              schoolSet.add(trimmed);
+            }
           }
         });
       }
@@ -602,7 +662,10 @@ async function fetchGlobalSchools() {
       if (profSchools && Array.isArray(profSchools)) {
         profSchools.forEach(p => {
           if (p && p.school_name && p.school_name !== 'N/A') {
-            schoolSet.add(p.school_name.trim());
+            const trimmed = p.school_name.trim();
+            if (trimmed && !removed.includes(trimmed.toLowerCase())) {
+              schoolSet.add(trimmed);
+            }
           }
         });
       }
@@ -622,6 +685,11 @@ async function addGlobalSchool(name) {
   if (!cleanName) {
     throw new Error('School name cannot be empty');
   }
+
+  // Un-remove if was previously marked removed
+  let removed = getRemovedSchools();
+  removed = removed.filter(r => r.toLowerCase() !== cleanName.toLowerCase());
+  setRemovedSchools(removed);
 
   // Update localStorage
   const current = getCachedSchools();
@@ -656,12 +724,17 @@ async function addGlobalSchool(name) {
 }
 
 /**
- * Remove a custom school globally
+ * Remove any school globally (including default or custom)
  */
 async function removeGlobalSchool(name) {
   const cleanName = (name || '').trim();
-  if (DEFAULT_PORTAL_SCHOOLS.some(def => def.toLowerCase() === cleanName.toLowerCase())) {
-    throw new Error('Default schools cannot be removed');
+  if (!cleanName) return getCachedSchools();
+
+  // Add to removed schools tracking
+  const removed = getRemovedSchools();
+  if (!removed.some(r => r.toLowerCase() === cleanName.toLowerCase())) {
+    removed.push(cleanName.toLowerCase());
+    setRemovedSchools(removed);
   }
 
   // Update localStorage
@@ -689,6 +762,15 @@ async function removeGlobalSchool(name) {
     } catch (_) {}
   }
 
+  return await fetchGlobalSchools();
+}
+
+/**
+ * Reset schools list to default schools
+ */
+async function resetGlobalSchoolsToDefaults() {
+  setRemovedSchools([]);
+  setCachedSchools([...DEFAULT_PORTAL_SCHOOLS]);
   return await fetchGlobalSchools();
 }
 
