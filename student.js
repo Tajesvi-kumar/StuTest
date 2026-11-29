@@ -28,9 +28,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (banner) banner.style.display = 'block';
   }
 
+  // Populate dynamic Class / Course options
+  populateStudentClassDropdowns();
+
   setupEventListeners();
   await checkAuthSession();
 });
+
+/**
+ * Populate dynamic class selectors for registration and profile prompt
+ */
+async function populateStudentClassDropdowns() {
+  const signupSelect = document.getElementById('signup-class');
+  const promptSelect = document.getElementById('prompt-class');
+
+  // 1. Instantly populate from local cache
+  if (signupSelect) populateClassSelect(signupSelect, signupSelect.value, { promptLabel: '-- Select Class --' });
+  if (promptSelect) populateClassSelect(promptSelect, promptSelect.value, { promptLabel: '-- Select Class --' });
+
+  // 2. Fetch latest synced classes from Supabase & backend
+  try {
+    await fetchGlobalClasses();
+    if (signupSelect) populateClassSelect(signupSelect, signupSelect.value, { promptLabel: '-- Select Class --' });
+    if (promptSelect) populateClassSelect(promptSelect, promptSelect.value, { promptLabel: '-- Select Class --' });
+  } catch (_) {}
+}
 
 /**
  * Setup static DOM event listeners
@@ -452,12 +474,7 @@ async function loadAvailableTests() {
       const target = test.target_class || 'ALL';
       if (target === 'ALL') return true; // Open to all classes
 
-      const studentNum = String(userClass).replace(/\D/g, '');
-      const targetNum = String(target).replace(/\D/g, '');
-      if (studentNum && targetNum) {
-        return studentNum === targetNum;
-      }
-      return target.toLowerCase() === String(userClass).toLowerCase();
+      return isClassMatch(userClass, target);
     });
 
     // 3. Fetch student's own attempts
@@ -534,7 +551,7 @@ function renderTestsGrid() {
     }
 
     const classBadge = test.target_class && test.target_class !== 'ALL'
-      ? `<span class="badge badge-info" style="font-weight: 700;">Class ${escapeHtml(test.target_class)}</span>`
+      ? `<span class="badge badge-info" style="font-weight: 700;">${escapeHtml(formatClassName(test.target_class))}</span>`
       : `<span class="badge badge-secondary">All Classes</span>`;
 
     card.innerHTML = `

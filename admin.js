@@ -62,8 +62,141 @@ async function verifyAdminAccess() {
     nameEl.textContent = adminProfile.full_name || adminUser.email;
   }
 
+  // Load classes & populate dropdowns
+  await refreshAdminClassDropdowns();
+
   // Load initial tests list
   await loadAllTests();
+}
+
+/**
+ * ========================================================
+ * DYNAMIC CLASS MANAGEMENT FOR TEACHER DASHBOARD
+ * ========================================================
+ */
+
+/**
+ * Refresh all Class dropdowns across admin panels
+ */
+async function refreshAdminClassDropdowns() {
+  const classes = await fetchGlobalClasses();
+
+  // 1. Filter dropdown in Tab 1 (Tests Management)
+  const filterEl = document.getElementById('filter-test-class');
+  if (filterEl) {
+    populateClassSelect(filterEl, selectedTestClassFilter, { includeAll: true, allLabel: 'All Classes' });
+  }
+
+  // 2. Target class in Create/Edit Test Modal
+  const modalSelect = document.getElementById('test-class-select');
+  if (modalSelect) {
+    populateClassSelect(modalSelect, modalSelect.value || 'ALL', { includeAll: true, allLabel: 'All Classes (Common)' });
+  }
+
+  // 3. Class filter in Results Tab 3
+  const resSelect = document.getElementById('result-class-filter');
+  if (resSelect) {
+    populateClassSelect(resSelect, resultClassFilter, { includeAll: true, allLabel: 'All Classes' });
+  }
+
+  // 4. Update chips if modal is currently open
+  renderClassesChips(classes);
+}
+
+/**
+ * Open Manage Classes Modal
+ */
+function openAddClassModal() {
+  const modal = document.getElementById('add-class-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  const input = document.getElementById('new-class-input');
+  if (input) {
+    input.value = '';
+    setTimeout(() => input.focus(), 100);
+  }
+  renderClassesChips();
+}
+
+/**
+ * Close Manage Classes Modal
+ */
+function closeAddClassModal() {
+  const modal = document.getElementById('add-class-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+/**
+ * Render chips of currently available classes with delete button for custom classes
+ */
+function renderClassesChips(classesList) {
+  const container = document.getElementById('classes-chips-list');
+  if (!container) return;
+  const classes = classesList || getCachedClasses();
+  container.innerHTML = '';
+
+  classes.forEach(c => {
+    const isDefault = DEFAULT_PORTAL_CLASSES.some(def => isClassMatch(def, c));
+    const chip = document.createElement('div');
+    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+
+    if (isDefault) {
+      chip.innerHTML = `<span>${escapeHtml(c)}</span>`;
+    } else {
+      chip.innerHTML = `
+        <span><strong>${escapeHtml(c)}</strong></span>
+        <button type="button" onclick="handleDeleteClass('${escapeHtml(c)}')" title="Delete custom class" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 2px;">&times;</button>
+      `;
+    }
+    container.appendChild(chip);
+  });
+}
+
+/**
+ * Add New Class handler
+ */
+async function handleAddNewClass(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('new-class-input');
+  const btn = document.getElementById('btn-submit-add-class');
+  if (!input) return;
+  const val = input.value.trim();
+  if (!val) return;
+
+  if (btn) btn.disabled = true;
+  try {
+    const formatted = formatClassName(val);
+    await addGlobalClass(val);
+    input.value = '';
+    await refreshAdminClassDropdowns();
+
+    // If test modal is open, auto-select the newly added class
+    const modalSelect = document.getElementById('test-class-select');
+    if (modalSelect && document.getElementById('test-modal').style.display !== 'none') {
+      modalSelect.value = formatted;
+    }
+
+    toast(`Class "${formatted}" added successfully!`, 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/**
+ * Delete Custom Class handler
+ */
+async function handleDeleteClass(className) {
+  if (!confirm(`Are you sure you want to remove "${className}"?`)) return;
+  try {
+    await removeGlobalClass(className);
+    await refreshAdminClassDropdowns();
+    toast(`Class "${className}" removed.`, 'info');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
 }
 
 /**
@@ -162,14 +295,14 @@ function renderTestsTable(countsMap) {
 
   const filteredTests = allTests.filter(test => {
     if (selectedTestClassFilter === 'ALL') return true;
-    return (test.target_class || 'ALL') === selectedTestClassFilter;
+    return isClassMatch(test.target_class, selectedTestClassFilter);
   });
 
   if (filteredTests.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">
-          No tests found for ${selectedTestClassFilter === 'ALL' ? 'any class' : 'Class ' + selectedTestClassFilter}. Click "+ Create Test" above to prepare an examination.
+          No tests found for ${selectedTestClassFilter === 'ALL' ? 'any class' : escapeHtml(formatClassName(selectedTestClassFilter))}. Click "+ Create Test" above to prepare an examination.
         </td>
       </tr>
     `;
@@ -181,7 +314,7 @@ function renderTestsTable(countsMap) {
     const isZeroActive = test.is_active && qCount === 0;
 
     const classBadgeHtml = test.target_class && test.target_class !== 'ALL'
-      ? `<span class="badge badge-info" style="font-weight: 700;">Class ${escapeHtml(test.target_class)}</span>`
+      ? `<span class="badge badge-info" style="font-weight: 700;">${escapeHtml(formatClassName(test.target_class))}</span>`
       : `<span class="badge badge-secondary">All Classes</span>`;
 
     const tr = document.createElement('tr');
@@ -291,8 +424,9 @@ function openCreateTestModal() {
   document.getElementById('test-modal-title').textContent = 'Create New Examination';
   document.getElementById('modal-test-id').value = '';
   document.getElementById('test-title-input').value = '';
-  if (document.getElementById('test-class-select')) {
-    document.getElementById('test-class-select').value = selectedTestClassFilter !== 'ALL' ? selectedTestClassFilter : 'ALL';
+  const classSelect = document.getElementById('test-class-select');
+  if (classSelect) {
+    populateClassSelect(classSelect, selectedTestClassFilter !== 'ALL' ? selectedTestClassFilter : 'ALL', { includeAll: true, allLabel: 'All Classes (Common)' });
   }
   document.getElementById('test-duration-input').value = 30;
   document.getElementById('test-violations-input').value = 3;
@@ -308,8 +442,9 @@ function openEditTestModal(testId) {
   document.getElementById('test-modal-title').textContent = 'Edit Examination';
   document.getElementById('modal-test-id').value = test.id;
   document.getElementById('test-title-input').value = test.title;
-  if (document.getElementById('test-class-select')) {
-    document.getElementById('test-class-select').value = test.target_class || 'ALL';
+  const classSelect = document.getElementById('test-class-select');
+  if (classSelect) {
+    populateClassSelect(classSelect, test.target_class || 'ALL', { includeAll: true, allLabel: 'All Classes (Common)' });
   }
   document.getElementById('test-duration-input').value = test.duration_minutes;
   document.getElementById('test-violations-input').value = test.max_violations;
@@ -1036,15 +1171,9 @@ function getFilteredResults() {
       if (!name.includes(q) && !uid.includes(q)) return false;
     }
 
-    // 2. Class filter (flexible matching: Class 8, 8, 8th)
+    // 2. Class filter (flexible matching: Class 11, 11, BCA, etc.)
     if (resultClassFilter !== 'ALL') {
-      const studentClassNum = String(res.class_name || '').replace(/\D/g, '');
-      const targetClassNum = String(resultClassFilter).replace(/\D/g, '');
-      if (studentClassNum && targetClassNum) {
-        if (studentClassNum !== targetClassNum) return false;
-      } else if (String(res.class_name || '').toLowerCase() !== resultClassFilter.toLowerCase()) {
-        return false;
-      }
+      if (!isClassMatch(res.class_name, resultClassFilter)) return false;
     }
 
     // 3. Section filter

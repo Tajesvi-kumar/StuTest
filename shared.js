@@ -217,3 +217,294 @@ function parseCSV(text) {
 
   return rows;
 }
+
+/**
+ * ========================================================
+ * DYNAMIC CLASS & COURSE MANAGEMENT UTILITIES
+ * ========================================================
+ */
+
+const DEFAULT_PORTAL_CLASSES = [
+  'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
+  'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'
+];
+
+/**
+ * Cleanly format class name:
+ * '11' -> 'Class 11'
+ * 'class 11' -> 'Class 11'
+ * '11th' -> 'Class 11'
+ * 'BCA' -> 'BCA'
+ */
+function formatClassName(input) {
+  let str = (input || '').trim();
+  if (!str) return '';
+  const numMatch = str.match(/^(?:class\s*)?(\d+)(?:st|nd|rd|th)?$/i);
+  if (numMatch) {
+    return 'Class ' + numMatch[1];
+  }
+  return str;
+}
+
+/**
+ * Intelligent class matcher:
+ * '11' matches 'Class 11', '11th', '11'
+ * 'Class 1' does NOT match 'Class 11'
+ * 'BCA' matches 'bca'
+ */
+function isClassMatch(studentClass, targetClass) {
+  if (!targetClass || targetClass === 'ALL') return true;
+  if (!studentClass) return false;
+  const s = String(studentClass).trim().toLowerCase();
+  const t = String(targetClass).trim().toLowerCase();
+  if (s === t) return true;
+
+  const sNum = s.match(/^(?:class\s*)?(\d+)(?:st|nd|rd|th)?$/i);
+  const tNum = t.match(/^(?:class\s*)?(\d+)(?:st|nd|rd|th)?$/i);
+  if (sNum && tNum) {
+    return sNum[1] === tNum[1];
+  }
+
+  return s === t;
+}
+
+/**
+ * Get cached custom classes from localStorage
+ */
+function getCachedClasses() {
+  try {
+    const raw = localStorage.getItem('stutest_portal_classes');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {}
+  return [...DEFAULT_PORTAL_CLASSES];
+}
+
+/**
+ * Save cached classes to localStorage
+ */
+function setCachedClasses(classesList) {
+  try {
+    localStorage.setItem('stutest_portal_classes', JSON.stringify(classesList));
+  } catch (e) {}
+}
+
+/**
+ * Fetch all classes across Supabase, Local Node Server, and Tests table
+ */
+async function fetchGlobalClasses() {
+  const classSet = new Set(DEFAULT_PORTAL_CLASSES);
+
+  // 1. Load from localStorage cache first
+  const cached = getCachedClasses();
+  cached.forEach(c => {
+    const f = formatClassName(c);
+    if (f) classSet.add(f);
+  });
+
+  // 2. Try fetching from Node backend API /api/classes if running
+  try {
+    const res = await fetch(apiUrl('/api/classes'));
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        data.forEach(c => {
+          const f = formatClassName(c);
+          if (f) classSet.add(f);
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 3. Try fetching from Supabase public.classes table
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('classes')
+        .select('name')
+        .order('position', { ascending: true })
+        .order('created_at', { ascending: true });
+
+      if (!error && Array.isArray(data)) {
+        data.forEach(row => {
+          if (row && row.name) {
+            const f = formatClassName(row.name);
+            if (f) classSet.add(f);
+          }
+        });
+      }
+    } catch (_) {}
+
+    // 4. Also scan any custom target_class already assigned in tests
+    try {
+      const { data: testClasses } = await sb
+        .from('tests')
+        .select('target_class');
+
+      if (testClasses && Array.isArray(testClasses)) {
+        testClasses.forEach(t => {
+          if (t && t.target_class && t.target_class !== 'ALL') {
+            const f = formatClassName(t.target_class);
+            if (f) classSet.add(f);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  // Sort: Class 1 to Class 10 first, then numerical classes (Class 11, Class 12), then alphabetical (BCA, etc.)
+  const result = Array.from(classSet).sort((a, b) => {
+    const aMatch = a.match(/^Class\s+(\d+)$/i);
+    const bMatch = b.match(/^Class\s+(\d+)$/i);
+    if (aMatch && bMatch) {
+      return parseInt(aMatch[1], 10) - parseInt(bMatch[1], 10);
+    }
+    if (aMatch) return -1;
+    if (bMatch) return 1;
+    return a.localeCompare(b);
+  });
+
+  setCachedClasses(result);
+  return result;
+}
+
+/**
+ * Add a new class/course globally
+ */
+async function addGlobalClass(name) {
+  const cleanName = formatClassName(name);
+  if (!cleanName) {
+    throw new Error('Class or Course name cannot be empty');
+  }
+
+  // Update localStorage cache immediately
+  const current = getCachedClasses();
+  if (!current.some(c => isClassMatch(c, cleanName))) {
+    current.push(cleanName);
+    setCachedClasses(current);
+  }
+
+  // Try saving to Node backend /api/classes
+  try {
+    await fetch(apiUrl('/api/classes'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    });
+  } catch (_) {}
+
+  // Try saving to Supabase public.classes table
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('classes')
+        .insert([{ name: cleanName }]);
+    } catch (e) {
+      console.warn('Could not insert into public.classes table (table might not exist yet):', e.message);
+    }
+  }
+
+  return await fetchGlobalClasses();
+}
+
+/**
+ * Remove a custom class globally
+ */
+async function removeGlobalClass(name) {
+  const cleanName = formatClassName(name);
+  if (DEFAULT_PORTAL_CLASSES.some(c => isClassMatch(c, cleanName))) {
+    throw new Error('Default classes (Class 1 to 10) cannot be removed');
+  }
+
+  // Update localStorage
+  let current = getCachedClasses();
+  current = current.filter(c => !isClassMatch(c, cleanName));
+  setCachedClasses(current);
+
+  // Try backend
+  try {
+    await fetch(apiUrl('/api/classes'), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    });
+  } catch (_) {}
+
+  // Try Supabase
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('classes')
+        .delete()
+        .ilike('name', cleanName);
+    } catch (_) {}
+  }
+
+  return await fetchGlobalClasses();
+}
+
+/**
+ * Populate any <select> element with the latest classes list
+ */
+function populateClassSelect(selectEl, selectedValue = null, options = {}) {
+  if (!selectEl) return;
+  const {
+    includeAll = false,
+    allLabel = 'All Classes',
+    allValue = 'ALL',
+    promptLabel = '-- Select Class --',
+    promptValue = ''
+  } = options;
+
+  const classes = getCachedClasses();
+  const prevVal = selectedValue !== null && selectedValue !== undefined ? selectedValue : selectEl.value;
+
+  selectEl.innerHTML = '';
+
+  if (includeAll) {
+    const optAll = document.createElement('option');
+    optAll.value = allValue;
+    optAll.textContent = allLabel;
+    selectEl.appendChild(optAll);
+  } else if (promptLabel) {
+    const optPrompt = document.createElement('option');
+    optPrompt.value = promptValue;
+    optPrompt.textContent = promptLabel;
+    selectEl.appendChild(optPrompt);
+  }
+
+  classes.forEach(c => {
+    const opt = document.createElement('option');
+    // Store canonical class value
+    opt.value = c;
+    opt.textContent = c;
+    selectEl.appendChild(opt);
+  });
+
+  // Restore selection
+  if (prevVal) {
+    let matched = false;
+    for (let i = 0; i < selectEl.options.length; i++) {
+      const opt = selectEl.options[i];
+      if (opt.value === prevVal || isClassMatch(opt.value, prevVal)) {
+        selectEl.selectedIndex = i;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched && prevVal !== 'ALL' && prevVal !== '') {
+      // If previous value was a custom class not in list yet, append it dynamically
+      const customOpt = document.createElement('option');
+      customOpt.value = prevVal;
+      customOpt.textContent = formatClassName(prevVal);
+      selectEl.appendChild(customOpt);
+      selectEl.value = prevVal;
+    }
+  }
+}
+

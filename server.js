@@ -271,6 +271,72 @@ async function handleApi(req, res) {
     return;
   }
 
+  // 5. GET / POST / DELETE CLASSES
+  const classesFile = path.join(__dirname, 'classes.json');
+  function readClassesFile() {
+    try {
+      if (fs.existsSync(classesFile)) {
+        return JSON.parse(fs.readFileSync(classesFile, 'utf8'));
+      }
+    } catch (_) {}
+    return [
+      'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
+      'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'
+    ];
+  }
+
+  if (req.method === 'GET' && req.url === '/api/classes') {
+    const list = readClassesFile();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(list));
+  }
+
+  if (req.method === 'POST' && req.url === '/api/classes') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', () => {
+      try {
+        const { name } = JSON.parse(bodyStr);
+        let list = readClassesFile();
+        let cleanName = (name || '').trim();
+        const numMatch = cleanName.match(/^(?:class\s*)?(\d+)(?:st|nd|rd|th)?$/i);
+        if (numMatch) cleanName = 'Class ' + numMatch[1];
+        if (cleanName && !list.includes(cleanName)) {
+          list.push(cleanName);
+          fs.writeFileSync(classesFile, JSON.stringify(list, null, 2), 'utf8');
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(list));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'DELETE' && req.url === '/api/classes') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', () => {
+      try {
+        const { name } = JSON.parse(bodyStr);
+        let list = readClassesFile();
+        let cleanName = (name || '').trim();
+        const numMatch = cleanName.match(/^(?:class\s*)?(\d+)(?:st|nd|rd|th)?$/i);
+        if (numMatch) cleanName = 'Class ' + numMatch[1];
+        list = list.filter(c => c.toLowerCase() !== cleanName.toLowerCase());
+        fs.writeFileSync(classesFile, JSON.stringify(list, null, 2), 'utf8');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(list));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
   // Route not found
   res.writeHead(404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error: 'Not Found' }));

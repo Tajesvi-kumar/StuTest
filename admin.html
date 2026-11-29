@@ -65,25 +65,16 @@
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
           <div>
             <h2 class="card-title" style="margin-bottom: 0.25rem;">All Examinations</h2>
-            <p class="card-desc">Prepare tests in advance for Classes 1 to 10. Activate tests with 1 click when that class enters the lab.</p>
+            <p class="card-desc">Prepare tests in advance for all classes & courses. Activate tests with 1 click when that class enters the lab.</p>
           </div>
           <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 0.4rem;">
               <label for="filter-test-class" style="font-weight: 600; font-size: 0.85rem; white-space: nowrap;">Filter Class:</label>
               <select class="form-select" id="filter-test-class" style="width: auto; padding: 0.35rem 0.65rem; font-size: 0.85rem;" onchange="handleFilterTestsByClass(this.value)">
                 <option value="ALL">All Classes</option>
-                <option value="1">Class 1</option>
-                <option value="2">Class 2</option>
-                <option value="3">Class 3</option>
-                <option value="4">Class 4</option>
-                <option value="5">Class 5</option>
-                <option value="6">Class 6</option>
-                <option value="7">Class 7</option>
-                <option value="8">Class 8</option>
-                <option value="9">Class 9</option>
-                <option value="10">Class 10</option>
               </select>
             </div>
+            <button class="btn btn-secondary btn-sm" type="button" onclick="openAddClassModal()" title="Add Custom Class or Course">+ Add Class</button>
             <button class="btn btn-primary btn-sm" onclick="openCreateTestModal()">+ Create Test</button>
           </div>
         </div>
@@ -302,16 +293,6 @@
               <label for="result-class-filter" style="font-size: 0.85rem; font-weight: 600; white-space: nowrap;">Class:</label>
               <select class="form-select" id="result-class-filter" style="width: auto; padding: 0.4rem 0.65rem; font-size: 0.85rem;" onchange="handleResultsFilterChange()">
                 <option value="ALL">All Classes</option>
-                <option value="1">Class 1</option>
-                <option value="2">Class 2</option>
-                <option value="3">Class 3</option>
-                <option value="4">Class 4</option>
-                <option value="5">Class 5</option>
-                <option value="6">Class 6</option>
-                <option value="7">Class 7</option>
-                <option value="8">Class 8</option>
-                <option value="9">Class 9</option>
-                <option value="10">Class 10</option>
               </select>
             </div>
             <div style="display: flex; align-items: center; gap: 0.4rem;">
@@ -378,19 +359,12 @@
             <input class="form-input" type="text" id="test-title-input" placeholder="e.g. Science Quiz - Term 1" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="test-class-select">Target Class</label>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+              <label class="form-label" for="test-class-select" style="margin-bottom: 0;">Target Class</label>
+              <button type="button" class="btn btn-link" style="padding: 0; font-size: 0.8rem; color: var(--primary); background: none; border: none; cursor: pointer; text-decoration: underline;" onclick="openAddClassModal()">+ Add New Class</button>
+            </div>
             <select class="form-select" id="test-class-select" required>
               <option value="ALL">All Classes (Common)</option>
-              <option value="1">Class 1</option>
-              <option value="2">Class 2</option>
-              <option value="3">Class 3</option>
-              <option value="4">Class 4</option>
-              <option value="5">Class 5</option>
-              <option value="6">Class 6</option>
-              <option value="7">Class 7</option>
-              <option value="8">Class 8</option>
-              <option value="9">Class 9</option>
-              <option value="10">Class 10</option>
             </select>
           </div>
         </div>
@@ -470,6 +444,38 @@
     </div>
   </div>
 
-  <script src="admin.js?v=3"></script>
+  <!-- ADD / MANAGE CLASS MODAL -->
+  <div class="modal-overlay" id="add-class-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Manage Classes & Courses</h3>
+        <button class="modal-close" onclick="closeAddClassModal()">&times;</button>
+      </div>
+      
+      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.5;">
+        Add new classes or degree courses (e.g. <strong>Class 11</strong>, <strong>Class 12</strong>, <strong>BCA</strong>, <strong>B.Tech</strong>). Students will instantly see them during registration, and tests can be targeted specifically for them.
+      </p>
+
+      <form id="form-add-class" onsubmit="handleAddNewClass(event)">
+        <div style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem;">
+          <input type="text" class="form-input" id="new-class-input" placeholder="e.g. Class 11, BCA, B.Sc IT" required style="flex: 1;">
+          <button type="submit" class="btn btn-primary" id="btn-submit-add-class">+ Add</button>
+        </div>
+      </form>
+
+      <div>
+        <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.5rem;">Current Available Classes & Courses:</label>
+        <div id="classes-chips-list" style="display: flex; flex-wrap: wrap; gap: 0.5rem; max-height: 180px; overflow-y: auto; padding: 0.6rem; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+          <!-- chips populated dynamically -->
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 1.5rem;">
+        <button class="btn btn-secondary" type="button" onclick="closeAddClassModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="admin.js?v=4"></script>
 </body>
 </html>
