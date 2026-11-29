@@ -439,6 +439,116 @@ async function handleApi(req, res) {
     return;
   }
 
+  // 7. SAVE PROGRESS (Answers & Violations during ongoing exam)
+  if (req.method === 'POST' && req.url === '/api/save-progress') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', async () => {
+      try {
+        const { testId, userId, answers, violations } = JSON.parse(bodyStr);
+        if (!testId || !userId) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'testId and userId required' }));
+        }
+
+        const patchPayload = {};
+        if (answers !== undefined) patchPayload.answers = answers;
+        if (violations !== undefined) patchPayload.violations = violations;
+
+        if (Object.keys(patchPayload).length > 0) {
+          await callSupabase(`/rest/v1/attempts?test_id=eq.${testId}&user_id=eq.${userId}&submitted_at=is.null`, 'PATCH', patchPayload);
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true }));
+      } catch (err) {
+        console.error('Save progress error:', err);
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
+  // 8. ABANDON / AUTO-SUBMIT TEST (When tab is closed or student leaves)
+  if (req.method === 'POST' && req.url === '/api/abandon-test') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', async () => {
+      try {
+        const { testId, userId, answers, violations, auto } = JSON.parse(bodyStr);
+        if (!testId || !userId) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'testId and userId required' }));
+        }
+
+        // Fetch current attempt
+        const attRes = await callSupabase(`/rest/v1/attempts?test_id=eq.${testId}&user_id=eq.${userId}&select=*`);
+        const attempts = (attRes.data && Array.isArray(attRes.data)) ? attRes.data : [];
+        if (attempts.length === 0) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'Attempt not found' }));
+        }
+
+        const attempt = attempts[0];
+        if (attempt.submitted_at) {
+          // Already submitted
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ success: true, message: 'Already submitted', score: attempt.score, total: attempt.total }));
+        }
+
+        const finalAnswers = answers || attempt.answers || {};
+        const finalViolations = violations !== undefined ? violations : (attempt.violations || 0);
+
+        // Grade attempt: fetch questions and keys
+        const qRes = await callSupabase(`/rest/v1/questions?test_id=eq.${testId}&select=id,marks`);
+        const questions = (qRes.data && Array.isArray(qRes.data)) ? qRes.data : [];
+
+        const kRes = await callSupabase(`/rest/v1/answer_keys?select=question_id,correct_index`);
+        const keys = (kRes.data && Array.isArray(kRes.data)) ? kRes.data : [];
+        const keyMap = {};
+        keys.forEach(k => { keyMap[k.question_id] = k.correct_index; });
+
+        let earnedScore = 0;
+        let totalMarks = 0;
+
+        questions.forEach(q => {
+          const m = q.marks || 1;
+          totalMarks += m;
+          const chosen = finalAnswers[q.id];
+          if (chosen !== undefined && chosen !== null && Number(chosen) === keyMap[q.id]) {
+            earnedScore += m;
+          }
+        });
+
+        // Update attempt with final submitted state
+        const patchData = {
+          submitted_at: new Date().toISOString(),
+          score: earnedScore,
+          total: totalMarks,
+          violations: Math.max(0, finalViolations),
+          auto_submitted: true,
+          answers: finalAnswers
+        };
+
+        await callSupabase(`/rest/v1/attempts?id=eq.${attempt.id}`, 'PATCH', patchData);
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          auto_submitted: true,
+          score: earnedScore,
+          total: totalMarks
+        }));
+      } catch (err) {
+        console.error('Abandon test error:', err);
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      }
+    });
+    return;
+  }
+
   // Route not found
   res.writeHead(404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error: 'Not Found' }));

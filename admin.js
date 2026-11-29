@@ -1190,12 +1190,11 @@ async function loadResultsForSelectedTest() {
   tbody.innerHTML = `<tr><td colspan="10" style="text-align: center; padding: 2rem;">Loading student submissions...</td></tr>`;
 
   try {
-    // 1. Fetch attempts for selected test
+    // 1. Fetch all attempts for selected test (including auto-submitted and abandoned)
     const { data: attempts, error: attErr } = await sb
       .from('attempts')
       .select('id, test_id, user_id, assigned_set, started_at, submitted_at, score, total, violations, auto_submitted, late, answers')
       .eq('test_id', selectedTestId)
-      .not('submitted_at', 'is', null)
       .order('score', { ascending: false });
 
     if (attErr) throw attErr;
@@ -1210,6 +1209,28 @@ async function loadResultsForSelectedTest() {
       `;
       currentResults = [];
       return;
+    }
+
+    // Ensure questions and answer keys are available to auto-grade any un-graded / abandoned attempt
+    let answerKeyMap = null;
+    let questionsForScoring = null;
+    const hasUngradedAttempts = (attempts || []).some(a => a.score === null || a.total === null);
+
+    if (hasUngradedAttempts) {
+      try {
+        const { data: qData } = await sb
+          .from('questions')
+          .select('id, marks')
+          .eq('test_id', selectedTestId);
+        const { data: kData } = await sb
+          .from('answer_keys')
+          .select('question_id, correct_index');
+        if (qData && kData) {
+          questionsForScoring = qData;
+          answerKeyMap = {};
+          kData.forEach(k => { answerKeyMap[k.question_id] = k.correct_index; });
+        }
+      } catch (_) {}
     }
 
     // 2. Fetch student metadata from local server API (has full_name, class_name, section)
@@ -1247,10 +1268,36 @@ async function loadResultsForSelectedTest() {
       const school = meta.school_name || prof.school_name || 'N/A';
       const className = meta.class_name || prof.class_name || 'N/A';
 
-      const durSec = calculateDurationSeconds(a.started_at, a.submitted_at);
+      // Auto-compute score and total marks if attempt was abandoned before submit_attempt finalized
+      let score = a.score;
+      let total = a.total;
+
+      if ((score === null || total === null) && questionsForScoring && answerKeyMap) {
+        let earned = 0;
+        let tot = 0;
+        let ans = a.answers;
+        if (typeof ans === 'string') {
+          try { ans = JSON.parse(ans); } catch (_) { ans = {}; }
+        }
+        ans = ans || {};
+        questionsForScoring.forEach(q => {
+          const m = q.marks || 1;
+          tot += m;
+          const chosen = ans[q.id];
+          if (chosen !== undefined && chosen !== null && Number(chosen) === answerKeyMap[q.id]) {
+            earned += m;
+          }
+        });
+        score = earned;
+        total = tot;
+      }
+
+      const durSec = calculateDurationSeconds(a.started_at, a.submitted_at || a.started_at);
 
       return {
         ...a,
+        score: score !== null ? score : 0,
+        total: total !== null ? total : 0,
         student1_name: s1,
         student2_name: s2,
         student_name: fullName,
@@ -1404,6 +1451,21 @@ function renderResultsTable() {
          </div>`
       : `<div><strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student_name)}</strong></div>`;
 
+    let submissionStatusHtml = '';
+    if (!res.submitted_at) {
+      submissionStatusHtml = `<span class="badge badge-warning" style="font-weight: 700; white-space: nowrap;">⚠️ Left Exam (Auto-Graded)</span>`;
+    } else if (res.auto_submitted) {
+      submissionStatusHtml = `
+        <span class="badge badge-danger" style="font-weight: 700; white-space: nowrap;">⚠️ Auto-Submitted</span>
+        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">${formatDateTime(res.submitted_at)}</div>
+      `;
+    } else {
+      submissionStatusHtml = `
+        <span class="badge badge-success" style="font-weight: 600; white-space: nowrap;">✓ Completed</span>
+        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">${formatDateTime(res.submitted_at)}</div>
+      `;
+    }
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${rankBadge}</td>
@@ -1430,7 +1492,7 @@ function renderResultsTable() {
           ${res.violations} Violations
         </span>
       </td>
-      <td style="font-size: 0.82rem; color: var(--text-muted);">${formatDateTime(res.submitted_at)}</td>
+      <td>${submissionStatusHtml}</td>
       <td style="text-align: right; white-space: nowrap;">
         <button class="btn btn-primary btn-sm" onclick="viewStudentPaper('${res.id}')" title="Inspect Student's Paper and Answers">
           View Paper 📄
@@ -1471,8 +1533,9 @@ async function viewStudentPaper(attemptId) {
       <strong>Class: ${escapeHtml(formatClassName(attempt.class_name || 'N/A'))}</strong> &bull; 
       <span class="badge badge-warning" style="font-weight: 700;">Set ${escapeHtml(attempt.assigned_set || 'A')}</span> &bull; 
       <span>⏱️ Time: ${escapeHtml(attempt.time_taken_display || '0s')}</span> &bull; 
-      <span>Submitted: ${formatDateTime(attempt.submitted_at)}</span>
-      ${attempt.auto_submitted ? ' &bull; <span class="badge badge-danger">Auto-Submitted (Security Lock)</span>' : ''}
+      <span>Submitted: ${attempt.submitted_at ? formatDateTime(attempt.submitted_at) : 'Auto-Graded (Left Exam)'}</span>
+      ${!attempt.submitted_at ? ' &bull; <span class="badge badge-warning" style="font-weight: 700;">Left Exam Mid-Test</span>' : ''}
+      ${attempt.auto_submitted ? ' &bull; <span class="badge badge-danger" style="font-weight: 700;">Auto-Submitted</span>' : ''}
     `;
   }
 

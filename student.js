@@ -20,6 +20,93 @@ let timerInterval = null;
 let serverClockOffset = 0;
 let testDeadlineMs = 0;
 let lastViolationTimestamp = 0;
+let progressSyncTimer = null;
+
+/**
+ * Persist student answers and violations progressively during test
+ */
+function persistProgress(testId, answers, violations) {
+  if (!testId || !currentUser) return;
+  try {
+    localStorage.setItem('stutest_active_answers_' + testId, JSON.stringify(answers));
+    localStorage.setItem('stutest_active_violations_' + testId, String(violations || 0));
+    localStorage.setItem('stutest_active_test_id', testId);
+  } catch (_) {}
+
+  if (progressSyncTimer) clearTimeout(progressSyncTimer);
+  progressSyncTimer = setTimeout(async () => {
+    try {
+      fetch(apiUrl('/api/save-progress'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testId, userId: currentUser.id, answers, violations })
+      }).catch(() => {});
+    } catch (_) {}
+  }, 1000);
+}
+
+/**
+ * Auto-submit exam immediately when tab is closed, refreshed, or left mid-test
+ */
+function handleAutoSubmitOnLeave() {
+  if (!isTestActive || !currentTest || !currentUser) return;
+  isTestActive = false;
+  if (timerInterval) clearInterval(timerInterval);
+
+  const payload = JSON.stringify({
+    testId: currentTest.id,
+    userId: currentUser.id,
+    answers: studentAnswers,
+    violations: violationsCount,
+    auto: true
+  });
+
+  try {
+    localStorage.setItem('stutest_abandoned_' + currentTest.id, 'true');
+    localStorage.removeItem('stutest_active_test_id');
+  } catch (_) {}
+
+  // 1. sendBeacon to backend API (guaranteed delivery after tab closes)
+  try {
+    const blob = new Blob([payload], { type: 'application/json' });
+    navigator.sendBeacon(apiUrl('/api/abandon-test'), blob);
+  } catch (_) {}
+
+  // 2. keepalive fetch to backend API
+  try {
+    fetch(apiUrl('/api/abandon-test'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true
+    }).catch(() => {});
+  } catch (_) {}
+
+  // 3. direct Supabase RPC with keepalive
+  try {
+    const sb = getSupabase();
+    if (sb && typeof SUPABASE_URL !== 'undefined') {
+      sb.auth.getSession().then(({ data }) => {
+        const token = (data && data.session && data.session.access_token) || SUPABASE_ANON_KEY;
+        fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_attempt`, {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            p_test_id: currentTest.id,
+            p_answers: studentAnswers,
+            p_violations: violationsCount,
+            p_auto: true
+          }),
+          keepalive: true
+        }).catch(() => {});
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
 
 // Initialize on DOM load
 document.addEventListener('DOMContentLoaded', async () => {
@@ -104,12 +191,19 @@ function setupEventListeners() {
     }
   });
 
-  // Warn before leaving page during active exam
+  // Warn and immediately auto-submit if student closes tab, navigates away, or reloads
   window.addEventListener('beforeunload', (e) => {
-    if (isTestActive) {
+    if (isTestActive && currentTest) {
+      handleAutoSubmitOnLeave();
       e.preventDefault();
-      e.returnValue = 'Your exam is currently in progress! Leaving this page may forfeit your attempt.';
+      e.returnValue = 'Your exam is currently in progress! Leaving this page will automatically submit your exam.';
       return e.returnValue;
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (isTestActive && currentTest) {
+      handleAutoSubmitOnLeave();
     }
   });
 
@@ -523,13 +617,60 @@ async function loadAvailableTests() {
     // 3. Fetch student's own attempts
     const { data: attempts, error: attErr } = await sb
       .from('attempts')
-      .select('id, test_id, started_at, submitted_at, score, total, violations, auto_submitted');
+      .select('id, test_id, started_at, submitted_at, score, total, violations, auto_submitted, answers');
 
     if (!attErr && attempts) {
       userAttempts = {};
-      attempts.forEach(a => {
+      for (const a of attempts) {
+        // If an attempt exists but was not finalized (e.g. browser was closed mid-test):
+        if (!a.submitted_at) {
+          let localAnswers = {};
+          try {
+            const raw = localStorage.getItem('stutest_active_answers_' + a.test_id);
+            if (raw) localAnswers = JSON.parse(raw);
+          } catch (_) {}
+          const finalAnswers = (a.answers && Object.keys(a.answers).length > 0) ? a.answers : localAnswers;
+          const finalViolations = a.violations || 0;
+
+          // Auto-finalize attempt immediately so student cannot restart
+          try {
+            const { data: subRes, error: subErr } = await sb.rpc('submit_attempt', {
+              p_test_id: a.test_id,
+              p_answers: finalAnswers,
+              p_violations: finalViolations,
+              p_auto: true
+            });
+            if (!subErr && subRes) {
+              a.score = subRes.score;
+              a.total = subRes.total;
+            }
+            a.submitted_at = new Date().toISOString();
+            a.auto_submitted = true;
+          } catch (_) {
+            try {
+              const res = await fetch(apiUrl('/api/abandon-test'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  testId: a.test_id,
+                  userId: currentUser.id,
+                  answers: finalAnswers,
+                  violations: finalViolations,
+                  auto: true
+                })
+              });
+              if (res.ok) {
+                const json = await res.json();
+                if (json.score !== undefined) a.score = json.score;
+                if (json.total !== undefined) a.total = json.total;
+              }
+              a.submitted_at = new Date().toISOString();
+              a.auto_submitted = true;
+            } catch (__) {}
+          }
+        }
         userAttempts[a.test_id] = a;
-      });
+      }
     }
 
     loadingEl.style.display = 'none';
@@ -559,7 +700,6 @@ function renderTestsGrid() {
 
   activeTests.forEach(test => {
     const attempt = userAttempts[test.id];
-    const isSubmitted = attempt && attempt.submitted_at;
 
     const card = document.createElement('div');
     card.className = 'test-card';
@@ -567,20 +707,26 @@ function renderTestsGrid() {
     let actionBtnHtml = '';
     let statusBadgeHtml = '';
 
-    if (isSubmitted) {
-      statusBadgeHtml = `<span class="badge badge-success">✓ Completed</span>`;
+    // If an attempt exists, the student has already taken or abandoned this exam -> LOCKED!
+    if (attempt) {
+      const isAuto = attempt.auto_submitted || !attempt.submitted_at;
+      statusBadgeHtml = isAuto
+        ? `<span class="badge badge-danger">⚠️ Auto-Submitted</span>`
+        : `<span class="badge badge-success">✓ Completed</span>`;
+
       let scoreHtml = '';
-      if (test.show_score && attempt.score !== null) {
+      if (test.show_score && attempt.score !== null && attempt.score !== undefined) {
         scoreHtml = `<strong>Score: ${attempt.score} / ${attempt.total}</strong>`;
       } else {
-        scoreHtml = `<span>Result pending review</span>`;
+        scoreHtml = `<span>Result recorded</span>`;
       }
+
       actionBtnHtml = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 1rem; flex-wrap: wrap; gap: 0.5rem;">
           <span style="font-size: 0.9rem; color: var(--text-muted);">${scoreHtml}</span>
           <div style="display: flex; gap: 0.4rem;">
             <button class="btn btn-secondary btn-sm" onclick="openReviewForTest('${test.id}')">View Solutions 🔍</button>
-            <button class="btn btn-secondary btn-sm" disabled>Submitted</button>
+            <button class="btn btn-secondary btn-sm" disabled title="You have already taken or abandoned this examination">Submitted</button>
           </div>
         </div>
       `;
@@ -623,6 +769,11 @@ function renderTestsGrid() {
  * Open Instructions Modal before starting test
  */
 function openInstructions(testId) {
+  if (userAttempts[testId]) {
+    toast('You have already started or submitted this examination. Retakes are not allowed without teacher permission.', 'error', 6000);
+    return;
+  }
+
   const test = activeTests.find(t => t.id === testId);
   if (!test) return;
 
@@ -642,6 +793,12 @@ function closeInstructions() {
  * Start Test in Fullscreen Mode (User Gesture Required)
  */
 async function startFullscreenTest() {
+  if (!currentTest || userAttempts[currentTest.id]) {
+    toast('You have already started or submitted this examination.', 'error', 6000);
+    closeInstructions();
+    return;
+  }
+
   const startBtn = document.getElementById('btn-start-fullscreen');
   startBtn.disabled = true;
   startBtn.textContent = 'Initializing Full Screen...';
@@ -860,6 +1017,7 @@ function selectOption(questionId, originalIndex) {
   studentAnswers[questionId] = originalIndex;
   renderCurrentQuestion();
   updateAttemptedCount();
+  if (currentTest) persistProgress(currentTest.id, studentAnswers, violationsCount);
 }
 
 /**
@@ -871,6 +1029,7 @@ function clearCurrentSelection() {
   delete studentAnswers[q.id];
   renderCurrentQuestion();
   updateAttemptedCount();
+  if (currentTest) persistProgress(currentTest.id, studentAnswers, violationsCount);
 }
 
 /**
@@ -967,6 +1126,7 @@ function triggerViolation(reason) {
 
   violationsCount++;
   updateViolationBadge();
+  if (currentTest) persistProgress(currentTest.id, studentAnswers, violationsCount);
 
   console.warn(`Anti-cheat violation #${violationsCount}: ${reason}`);
 
