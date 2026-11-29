@@ -78,22 +78,24 @@ function callSupabase(apiPath, method = 'GET', body = null) {
  * Handle API requests
  */
 async function handleApi(req, res) {
-  // 1. REGISTER NEW STUDENT
+  // 1. REGISTER NEW STUDENT (Supports 2-student pair, school name, and class)
   if (req.method === 'POST' && req.url === '/api/register') {
     let bodyStr = '';
     req.on('data', chunk => bodyStr += chunk);
     req.on('end', async () => {
       try {
-        const { fullName, email, password, className, section } = JSON.parse(bodyStr);
+        const { fullName, student1Name, student2Name, schoolName, className, email, password } = JSON.parse(bodyStr);
         if (!email || !password) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ error: 'Email and password required' }));
         }
 
         const cleanEmail = email.trim().toLowerCase();
-        const cleanName = (fullName || cleanEmail.split('@')[0]).trim();
+        const s1 = (student1Name || fullName || cleanEmail.split('@')[0]).trim();
+        const s2 = (student2Name || '').trim();
+        const cleanName = s2 ? `${s1} & ${s2}` : s1;
+        const cleanSchool = (schoolName || '').trim();
         const cleanClass = (className || '').trim();
-        const cleanSection = (section || '').trim().toUpperCase();
 
         // 1. Check if user already exists
         const listRes = await callSupabase('/auth/v1/admin/users?page=1&per_page=1000');
@@ -110,8 +112,10 @@ async function handleApi(req, res) {
             email_confirm: true,
             user_metadata: {
               full_name: cleanName,
-              class_name: cleanClass,
-              section: cleanSection
+              student1_name: s1,
+              student2_name: s2,
+              school_name: cleanSchool,
+              class_name: cleanClass
             }
           });
         } else {
@@ -122,8 +126,10 @@ async function handleApi(req, res) {
             email_confirm: true,
             user_metadata: {
               full_name: cleanName,
-              class_name: cleanClass,
-              section: cleanSection
+              student1_name: s1,
+              student2_name: s2,
+              school_name: cleanSchool,
+              class_name: cleanClass
             }
           });
 
@@ -140,11 +146,13 @@ async function handleApi(req, res) {
           role: 'student'
         };
         if (cleanClass) profilePayload.class_name = cleanClass;
-        if (cleanSection) profilePayload.section = cleanSection;
+        if (cleanSchool) profilePayload.school_name = cleanSchool;
+        if (s1) profilePayload.student1_name = s1;
+        if (s2) profilePayload.student2_name = s2;
 
         const profRes = await callSupabase('/rest/v1/profiles', 'POST', profilePayload);
         if (profRes.status >= 400) {
-          // Fallback if class_name / section column not added to profiles table yet
+          // Fallback if custom columns not added to profiles table yet
           await callSupabase('/rest/v1/profiles', 'POST', {
             id: userId,
             full_name: cleanName,
@@ -153,7 +161,19 @@ async function handleApi(req, res) {
         }
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, message: 'User registered and pre-confirmed!' }));
+        res.end(JSON.stringify({
+          success: true,
+          message: 'User registered and pre-confirmed!',
+          user: {
+            id: userId,
+            email: cleanEmail,
+            full_name: cleanName,
+            student1_name: s1,
+            student2_name: s2,
+            school_name: cleanSchool,
+            class_name: cleanClass
+          }
+        }));
       } catch (err) {
         console.error('Register API error:', err);
         res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -163,31 +183,36 @@ async function handleApi(req, res) {
     return;
   }
 
-  // 2. UPDATE STUDENT PROFILE (Class, Section, Full Name)
+  // 2. UPDATE STUDENT PROFILE (Class, School, Student Names)
   if (req.method === 'POST' && req.url === '/api/update-profile') {
     let bodyStr = '';
     req.on('data', chunk => bodyStr += chunk);
     req.on('end', async () => {
       try {
-        const { userId, className, section, fullName } = JSON.parse(bodyStr);
+        const { userId, className, schoolName, student1Name, student2Name, fullName } = JSON.parse(bodyStr);
         if (!userId) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ error: 'userId required' }));
         }
 
-        const cleanClass = (className || '').trim();
-        const cleanSection = (section || '').trim().toUpperCase();
-
         // 1. Fetch existing user metadata to preserve
         const getUserRes = await callSupabase('/auth/v1/admin/users/' + userId);
         const existingMeta = (getUserRes.data && getUserRes.data.user_metadata) || {};
 
+        const s1 = (student1Name || fullName || existingMeta.student1_name || existingMeta.full_name || '').trim();
+        const s2 = (student2Name !== undefined ? student2Name : (existingMeta.student2_name || '')).trim();
+        const cleanName = s2 ? `${s1} & ${s2}` : s1;
+        const cleanSchool = (schoolName || existingMeta.school_name || '').trim();
+        const cleanClass = (className || existingMeta.class_name || '').trim();
+
         const updatedMeta = {
           ...existingMeta,
-          class_name: cleanClass || existingMeta.class_name || '',
-          section: cleanSection || existingMeta.section || ''
+          full_name: cleanName || existingMeta.full_name || '',
+          student1_name: s1 || existingMeta.student1_name || '',
+          student2_name: s2,
+          school_name: cleanSchool || existingMeta.school_name || '',
+          class_name: cleanClass || existingMeta.class_name || ''
         };
-        if (fullName) updatedMeta.full_name = fullName.trim();
 
         // 2. Update Auth user_metadata
         await callSupabase('/auth/v1/admin/users/' + userId, 'PUT', {
@@ -195,10 +220,13 @@ async function handleApi(req, res) {
         });
 
         // 3. Update public.profiles if possible
-        const patchData = {};
+        const patchData = {
+          full_name: cleanName
+        };
         if (cleanClass) patchData.class_name = cleanClass;
-        if (cleanSection) patchData.section = cleanSection;
-        if (fullName) patchData.full_name = fullName.trim();
+        if (cleanSchool) patchData.school_name = cleanSchool;
+        if (s1) patchData.student1_name = s1;
+        if (s2) patchData.student2_name = s2;
 
         if (Object.keys(patchData).length > 0) {
           await callSupabase('/rest/v1/profiles?id=eq.' + userId, 'PATCH', patchData).catch(() => {});
@@ -220,13 +248,18 @@ async function handleApi(req, res) {
     try {
       const listRes = await callSupabase('/auth/v1/admin/users?page=1&per_page=1000');
       const users = (listRes.data && listRes.data.users) || [];
-      const students = users.map(u => ({
-        id: u.id,
-        email: u.email,
-        full_name: (u.user_metadata && u.user_metadata.full_name) || u.email.split('@')[0],
-        class_name: (u.user_metadata && u.user_metadata.class_name) || '',
-        section: (u.user_metadata && u.user_metadata.section) || ''
-      }));
+      const students = users.map(u => {
+        const meta = u.user_metadata || {};
+        return {
+          id: u.id,
+          email: u.email,
+          full_name: meta.full_name || u.email.split('@')[0],
+          student1_name: meta.student1_name || meta.full_name || u.email.split('@')[0],
+          student2_name: meta.student2_name || '',
+          school_name: meta.school_name || '',
+          class_name: meta.class_name || ''
+        };
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ students }));
     } catch (err) {
@@ -327,6 +360,75 @@ async function handleApi(req, res) {
         if (numMatch) cleanName = 'Class ' + numMatch[1];
         list = list.filter(c => c.toLowerCase() !== cleanName.toLowerCase());
         fs.writeFileSync(classesFile, JSON.stringify(list, null, 2), 'utf8');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(list));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
+  // 6. GET / POST / DELETE SCHOOLS (Inter-school competition)
+  const schoolsFile = path.join(__dirname, 'schools.json');
+  function readSchoolsFile() {
+    try {
+      if (fs.existsSync(schoolsFile)) {
+        return JSON.parse(fs.readFileSync(schoolsFile, 'utf8'));
+      }
+    } catch (_) {}
+    return [
+      'VVCMC School No. 1 (Virar)',
+      'VVCMC School No. 2 (Vasai)',
+      'VVCMC School No. 3 (Nallasopara)',
+      'St. Augustine High School',
+      'National English High School',
+      'Carmel Convent High School',
+      'Holy Cross High School',
+      'Expert High School & Jr. College'
+    ];
+  }
+
+  if (req.method === 'GET' && req.url === '/api/schools') {
+    const list = readSchoolsFile();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(list));
+  }
+
+  if (req.method === 'POST' && req.url === '/api/schools') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', () => {
+      try {
+        const { name } = JSON.parse(bodyStr);
+        let list = readSchoolsFile();
+        let cleanName = (name || '').trim();
+        if (cleanName && !list.some(s => s.toLowerCase() === cleanName.toLowerCase())) {
+          list.push(cleanName);
+          list.sort((a, b) => a.localeCompare(b));
+          fs.writeFileSync(schoolsFile, JSON.stringify(list, null, 2), 'utf8');
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(list));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'DELETE' && req.url === '/api/schools') {
+    let bodyStr = '';
+    req.on('data', chunk => bodyStr += chunk);
+    req.on('end', () => {
+      try {
+        const { name } = JSON.parse(bodyStr);
+        let list = readSchoolsFile();
+        let cleanName = (name || '').trim();
+        list = list.filter(s => s.toLowerCase() !== cleanName.toLowerCase());
+        fs.writeFileSync(schoolsFile, JSON.stringify(list, null, 2), 'utf8');
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(list));
       } catch (e) {

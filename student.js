@@ -28,29 +28,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (banner) banner.style.display = 'block';
   }
 
-  // Populate dynamic Class / Course options
-  populateStudentClassDropdowns();
+  // Populate dynamic Class and School dropdowns
+  populateStudentDropdowns();
 
   setupEventListeners();
   await checkAuthSession();
 });
 
 /**
- * Populate dynamic class selectors for registration and profile prompt
+ * Populate dynamic class and school selectors for registration and profile prompt
  */
-async function populateStudentClassDropdowns() {
-  const signupSelect = document.getElementById('signup-class');
-  const promptSelect = document.getElementById('prompt-class');
+async function populateStudentDropdowns() {
+  const signupClass = document.getElementById('signup-class');
+  const promptClass = document.getElementById('prompt-class');
+  const signupSchool = document.getElementById('signup-school');
+  const promptSchool = document.getElementById('prompt-school');
 
   // 1. Instantly populate from local cache
-  if (signupSelect) populateClassSelect(signupSelect, signupSelect.value, { promptLabel: '-- Select Class --' });
-  if (promptSelect) populateClassSelect(promptSelect, promptSelect.value, { promptLabel: '-- Select Class --' });
+  if (signupClass) populateClassSelect(signupClass, signupClass.value, { promptLabel: '-- Select Class --' });
+  if (promptClass) populateClassSelect(promptClass, promptClass.value, { promptLabel: '-- Select Class --' });
+  if (signupSchool) populateSchoolSelect(signupSchool, signupSchool.value, { promptLabel: '-- Select Your School --' });
+  if (promptSchool) populateSchoolSelect(promptSchool, promptSchool.value, { promptLabel: '-- Select Your School --' });
 
-  // 2. Fetch latest synced classes from Supabase & backend
+  // 2. Fetch latest synced classes & schools from Supabase & backend
   try {
-    await fetchGlobalClasses();
-    if (signupSelect) populateClassSelect(signupSelect, signupSelect.value, { promptLabel: '-- Select Class --' });
-    if (promptSelect) populateClassSelect(promptSelect, promptSelect.value, { promptLabel: '-- Select Class --' });
+    await Promise.all([fetchGlobalClasses(), fetchGlobalSchools()]);
+    if (signupClass) populateClassSelect(signupClass, signupClass.value, { promptLabel: '-- Select Class --' });
+    if (promptClass) populateClassSelect(promptClass, promptClass.value, { promptLabel: '-- Select Class --' });
+    if (signupSchool) populateSchoolSelect(signupSchool, signupSchool.value, { promptLabel: '-- Select Your School --' });
+    if (promptSchool) populateSchoolSelect(promptSchool, promptSchool.value, { promptLabel: '-- Select Your School --' });
   } catch (_) {}
 }
 
@@ -204,22 +210,25 @@ async function handleLogin(e) {
 }
 
 /**
- * Handle Student / User Sign Up
+ * Handle Student / Team Sign Up (2 students per system, school, class)
  */
 async function handleSignup(e) {
   e.preventDefault();
   const sb = getSupabase();
   if (!sb) return;
 
-  const fullName = document.getElementById('signup-name').value.trim();
+  const student1Name = document.getElementById('signup-student1') ? document.getElementById('signup-student1').value.trim() : '';
+  const student2Name = document.getElementById('signup-student2') ? document.getElementById('signup-student2').value.trim() : '';
+  const schoolName = document.getElementById('signup-school') ? document.getElementById('signup-school').value.trim() : '';
   const className = document.getElementById('signup-class') ? document.getElementById('signup-class').value.trim() : '';
-  const section = document.getElementById('signup-section') ? document.getElementById('signup-section').value.trim().toUpperCase() : '';
   const email = document.getElementById('signup-email').value.trim();
   const password = document.getElementById('signup-password').value;
   const btn = document.getElementById('btn-signup-submit');
 
+  const fullName = student2Name ? `${student1Name} & ${student2Name}` : student1Name;
+
   btn.disabled = true;
-  btn.textContent = 'Creating account...';
+  btn.textContent = 'Creating team account...';
 
   try {
     let directLoginNeeded = true;
@@ -229,7 +238,7 @@ async function handleSignup(e) {
       const regRes = await fetch(apiUrl('/api/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName, email, password, className, section })
+        body: JSON.stringify({ fullName, student1Name, student2Name, schoolName, className, email, password })
       });
 
       const regType = regRes.headers.get('content-type') || '';
@@ -246,8 +255,10 @@ async function handleSignup(e) {
         options: {
           data: {
             full_name: fullName,
-            class_name: className,
-            section: section
+            student1_name: student1Name,
+            student2_name: student2Name,
+            school_name: schoolName,
+            class_name: className
           }
         }
       });
@@ -270,20 +281,24 @@ async function handleSignup(e) {
     toast(err.message || 'Account registration failed.', 'error', 6000);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Create Account';
+    btn.textContent = 'Create Team Account';
   }
 }
 
 /**
- * Handle saving Class & Section prompt for existing accounts
+ * Handle saving Team Details prompt for existing accounts
  */
 async function handleSaveClassSection(e) {
   e.preventDefault();
   if (!currentUser) return;
 
   const btn = document.getElementById('btn-save-class-section');
-  const className = document.getElementById('prompt-class').value.trim();
-  const section = document.getElementById('prompt-section').value.trim().toUpperCase();
+  const student1Name = document.getElementById('prompt-student1') ? document.getElementById('prompt-student1').value.trim() : '';
+  const student2Name = document.getElementById('prompt-student2') ? document.getElementById('prompt-student2').value.trim() : '';
+  const schoolName = document.getElementById('prompt-school') ? document.getElementById('prompt-school').value.trim() : '';
+  const className = document.getElementById('prompt-class') ? document.getElementById('prompt-class').value.trim() : '';
+
+  const fullName = student2Name ? `${student1Name} & ${student2Name}` : student1Name;
 
   btn.disabled = true;
   btn.textContent = 'Saving details...';
@@ -295,37 +310,51 @@ async function handleSaveClassSection(e) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: currentUser.id,
-          className,
-          section
+          fullName,
+          student1Name,
+          student2Name,
+          schoolName,
+          className
         })
       });
       if (!res.ok) throw new Error('Profile API unavailable');
     } catch (_) {
       // Fallback directly to Supabase client
-      await sb.auth.updateUser({
-        data: { class_name: className, section: section }
-      });
-      await sb.from('profiles').update({ class_name: className, section: section }).eq('id', currentUser.id).catch(() => {});
+      const patch = {
+        full_name: fullName,
+        student1_name: student1Name,
+        student2_name: student2Name,
+        school_name: schoolName,
+        class_name: className
+      };
+      await sb.auth.updateUser({ data: patch });
+      await sb.from('profiles').update(patch).eq('id', currentUser.id).catch(() => {});
     }
 
     if (currentUser.user_metadata) {
+      currentUser.user_metadata.full_name = fullName;
+      currentUser.user_metadata.student1_name = student1Name;
+      currentUser.user_metadata.student2_name = student2Name;
+      currentUser.user_metadata.school_name = schoolName;
       currentUser.user_metadata.class_name = className;
-      currentUser.user_metadata.section = section;
     }
     if (currentProfile) {
+      currentProfile.full_name = fullName;
+      currentProfile.student1_name = student1Name;
+      currentProfile.student2_name = student2Name;
+      currentProfile.school_name = schoolName;
       currentProfile.class_name = className;
-      currentProfile.section = section;
     }
 
     const modal = document.getElementById('class-section-modal');
     if (modal) modal.style.display = 'none';
 
-    toast('Profile details updated successfully!', 'success');
+    toast('Team details updated successfully!', 'success');
     updateHeaderUI();
     showDashboard();
     await loadAvailableTests();
   } catch (err) {
-    toast(err.message || 'Failed to save class & section', 'error');
+    toast(err.message || 'Failed to save team details', 'error');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Save & Continue to Exams →';
@@ -349,13 +378,26 @@ async function checkAuthSession() {
 
       const userRole = (currentProfile && currentProfile.role) || 'student';
       const userClass = (currentProfile && currentProfile.class_name) || (currentUser.user_metadata && currentUser.user_metadata.class_name);
-      const userSection = (currentProfile && currentProfile.section) || (currentUser.user_metadata && currentUser.user_metadata.section);
+      const userSchool = (currentProfile && currentProfile.school_name) || (currentUser.user_metadata && currentUser.user_metadata.school_name);
 
-      // If student has not provided Class and Section yet, prompt them
-      if (userRole === 'student' && (!userClass || !userSection)) {
+      // If student has not provided Class and School yet, prompt them
+      if (userRole === 'student' && (!userClass || !userSchool)) {
         updateHeaderUI();
         document.getElementById('auth-section').style.display = 'none';
         document.getElementById('dashboard-section').style.display = 'none';
+
+        // Pre-fill existing data in prompt modal
+        const meta = currentUser.user_metadata || {};
+        const s1Input = document.getElementById('prompt-student1');
+        const s2Input = document.getElementById('prompt-student2');
+        const schSelect = document.getElementById('prompt-school');
+        const clsSelect = document.getElementById('prompt-class');
+
+        if (s1Input) s1Input.value = meta.student1_name || (currentProfile && currentProfile.student1_name) || meta.full_name || '';
+        if (s2Input) s2Input.value = meta.student2_name || (currentProfile && currentProfile.student2_name) || '';
+        if (schSelect) populateSchoolSelect(schSelect, userSchool || '', { promptLabel: '-- Select Your School --' });
+        if (clsSelect) populateClassSelect(clsSelect, userClass || '', { promptLabel: '-- Select Class --' });
+
         const modal = document.getElementById('class-section-modal');
         if (modal) modal.style.display = 'flex';
         return;
@@ -392,15 +434,16 @@ function updateHeaderUI() {
     const displayName = (currentProfile && currentProfile.full_name) || (currentUser.user_metadata && currentUser.user_metadata.full_name) || currentUser.email.split('@')[0];
     const role = (currentProfile && currentProfile.role) || 'student';
     const userClass = (currentProfile && currentProfile.class_name) || (currentUser.user_metadata && currentUser.user_metadata.class_name);
-    const userSection = (currentProfile && currentProfile.section) || (currentUser.user_metadata && currentUser.user_metadata.section);
+    const userSchool = (currentProfile && currentProfile.school_name) || (currentUser.user_metadata && currentUser.user_metadata.school_name);
 
-    if (role === 'student' && userClass && userSection) {
-      nameEl.textContent = `${displayName} (${userClass} - ${userSection})`;
+    if (role === 'student' && userClass) {
+      const schoolTag = userSchool ? ` • ${userSchool}` : '';
+      nameEl.textContent = `${displayName} (${userClass}${schoolTag})`;
     } else {
       nameEl.textContent = displayName;
     }
     
-    badgeEl.textContent = role === 'admin' ? 'Teacher / Admin' : 'Student';
+    badgeEl.textContent = role === 'admin' ? 'Teacher / Admin' : 'Student Team';
     badgeEl.className = role === 'admin' ? 'badge badge-warning' : 'badge badge-info';
 
     if (role === 'admin') {

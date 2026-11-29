@@ -17,7 +17,8 @@ let parsedCsvQuestions = [];
 // Results Filter State
 let resultSearchQuery = '';
 let resultClassFilter = 'ALL';
-let resultSectionFilter = 'ALL';
+let resultSchoolFilter = 'ALL';
+let resultSortType = 'winner';
 
 // Paper Review Modal State
 let currentPaperZoom = 'normal';
@@ -64,6 +65,7 @@ async function verifyAdminAccess() {
 
   // Load classes & populate dropdowns
   await refreshAdminClassDropdowns();
+  await refreshAdminSchoolDropdowns();
 
   // Load initial tests list
   await loadAllTests();
@@ -197,6 +199,110 @@ async function handleDeleteClass(className) {
     toast(err.message, 'error');
   }
 }
+
+/**
+ * ========================================================
+ * DYNAMIC SCHOOL MANAGEMENT FOR INTER-SCHOOL COMPETITION
+ * ========================================================
+ */
+
+/**
+ * Refresh School dropdowns and chips in Teacher Dashboard
+ */
+async function refreshAdminSchoolDropdowns() {
+  const schools = await fetchGlobalSchools();
+  const schoolSelect = document.getElementById('result-school-filter');
+  if (schoolSelect) {
+    populateSchoolSelect(schoolSelect, resultSchoolFilter, { includeAll: true, allLabel: 'All Schools' });
+  }
+  renderSchoolsChips(schools);
+}
+
+/**
+ * Open Manage Schools Modal
+ */
+function openAddSchoolModal() {
+  const modal = document.getElementById('add-school-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  const input = document.getElementById('new-school-input');
+  if (input) {
+    input.value = '';
+    setTimeout(() => input.focus(), 100);
+  }
+  renderSchoolsChips();
+}
+
+/**
+ * Close Manage Schools Modal
+ */
+function closeAddSchoolModal() {
+  const modal = document.getElementById('add-school-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+/**
+ * Render participating schools as chips with delete option for custom schools
+ */
+function renderSchoolsChips(schoolsList) {
+  const container = document.getElementById('schools-chips-list');
+  if (!container) return;
+  const schools = schoolsList || getCachedSchools();
+  container.innerHTML = '';
+
+  schools.forEach(s => {
+    const isDefault = DEFAULT_PORTAL_SCHOOLS.some(def => def.toLowerCase() === s.toLowerCase());
+    const chip = document.createElement('div');
+    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+
+    if (isDefault) {
+      chip.innerHTML = `<span>🏫 ${escapeHtml(s)}</span>`;
+    } else {
+      chip.innerHTML = `
+        <span>🏫 <strong>${escapeHtml(s)}</strong></span>
+        <button type="button" onclick="handleDeleteSchool('${escapeHtml(s)}')" title="Delete custom school" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0 0 2px;">&times;</button>
+      `;
+    }
+    container.appendChild(chip);
+  });
+}
+
+/**
+ * Add New School handler
+ */
+async function handleAddNewSchool(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('new-school-input');
+  const btn = document.getElementById('btn-submit-add-school');
+  if (!input) return;
+  const val = input.value.trim();
+  if (!val) return;
+
+  if (btn) btn.disabled = true;
+  try {
+    await addGlobalSchool(val);
+    input.value = '';
+    await refreshAdminSchoolDropdowns();
+    toast(`School "${val}" added successfully!`, 'success');
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/**
+ * Delete Custom School handler
+ */
+async function handleDeleteSchool(schoolName) {
+  if (!confirm(`Are you sure you want to remove "${schoolName}"?`)) return;
+  try {
+    await removeGlobalSchool(schoolName);
+    await refreshAdminSchoolDropdowns();
+    toast(`School "${schoolName}" removed.`, 'info');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 /**
@@ -1096,7 +1202,7 @@ async function loadResultsForSelectedTest() {
     const userIds = attempts.map(a => a.user_id);
     const { data: profiles, error: profErr } = await sb
       .from('profiles')
-      .select('id, full_name')
+      .select('id, full_name, student1_name, student2_name, school_name, class_name')
       .in('id', userIds);
 
     const profMap = {};
@@ -1109,11 +1215,23 @@ async function loadResultsForSelectedTest() {
     currentResults = attempts.map(a => {
       const meta = studentMetaMap[a.user_id] || {};
       const prof = profMap[a.user_id] || {};
+      const s1 = meta.student1_name || prof.student1_name || meta.full_name || prof.full_name || 'Student ' + a.user_id.slice(0, 6);
+      const s2 = meta.student2_name || prof.student2_name || '';
+      const fullName = s2 ? `${s1} & ${s2}` : s1;
+      const school = meta.school_name || prof.school_name || 'N/A';
+      const className = meta.class_name || prof.class_name || 'N/A';
+
+      const durSec = calculateDurationSeconds(a.started_at, a.submitted_at);
+
       return {
         ...a,
-        student_name: meta.full_name || prof.full_name || 'Student ' + a.user_id.slice(0, 6),
-        class_name: meta.class_name || prof.class_name || 'N/A',
-        section: meta.section || prof.section || 'N/A'
+        student1_name: s1,
+        student2_name: s2,
+        student_name: fullName,
+        school_name: school,
+        class_name: className,
+        time_taken_seconds: durSec,
+        time_taken_display: formatDuration(durSec)
       };
     });
 
@@ -1124,16 +1242,18 @@ async function loadResultsForSelectedTest() {
 }
 
 /**
- * Handle Real-time Results Filter Change (Search, Class, Section)
+ * Handle Real-time Results Filter Change (Search, Class, School, Sort)
  */
 function handleResultsFilterChange() {
   const searchInput = document.getElementById('result-search-input');
   const classSelect = document.getElementById('result-class-filter');
-  const secSelect = document.getElementById('result-section-filter');
+  const schoolSelect = document.getElementById('result-school-filter');
+  const sortSelect = document.getElementById('result-sort-select');
 
   resultSearchQuery = searchInput ? searchInput.value.trim() : '';
   resultClassFilter = classSelect ? classSelect.value : 'ALL';
-  resultSectionFilter = secSelect ? secSelect.value : 'ALL';
+  resultSchoolFilter = schoolSelect ? schoolSelect.value : 'ALL';
+  resultSortType = sortSelect ? sortSelect.value : 'winner';
 
   renderResultsTable();
 }
@@ -1144,31 +1264,37 @@ function handleResultsFilterChange() {
 function clearResultsFilter() {
   resultSearchQuery = '';
   resultClassFilter = 'ALL';
-  resultSectionFilter = 'ALL';
+  resultSchoolFilter = 'ALL';
+  resultSortType = 'winner';
 
   const searchInput = document.getElementById('result-search-input');
   const classSelect = document.getElementById('result-class-filter');
-  const secSelect = document.getElementById('result-section-filter');
+  const schoolSelect = document.getElementById('result-school-filter');
+  const sortSelect = document.getElementById('result-sort-select');
 
   if (searchInput) searchInput.value = '';
   if (classSelect) classSelect.value = 'ALL';
-  if (secSelect) secSelect.value = 'ALL';
+  if (schoolSelect) schoolSelect.value = 'ALL';
+  if (sortSelect) sortSelect.value = 'winner';
 
   renderResultsTable();
 }
 
 /**
- * Get Filtered Results based on search query, class, and section
+ * Get Filtered & Ranked Results based on query, class, school, and winner ranking
  */
 function getFilteredResults() {
   const q = resultSearchQuery.toLowerCase();
 
-  return currentResults.filter(res => {
-    // 1. Search filter (Student Name or User ID)
+  const filtered = currentResults.filter(res => {
+    // 1. Search filter (Student 1, Student 2, School Name or User ID)
     if (q) {
       const name = (res.student_name || '').toLowerCase();
+      const s1 = (res.student1_name || '').toLowerCase();
+      const s2 = (res.student2_name || '').toLowerCase();
+      const school = (res.school_name || '').toLowerCase();
       const uid = (res.user_id || '').toLowerCase();
-      if (!name.includes(q) && !uid.includes(q)) return false;
+      if (!name.includes(q) && !s1.includes(q) && !s2.includes(q) && !school.includes(q) && !uid.includes(q)) return false;
     }
 
     // 2. Class filter (flexible matching: Class 11, 11, BCA, etc.)
@@ -1176,14 +1302,26 @@ function getFilteredResults() {
       if (!isClassMatch(res.class_name, resultClassFilter)) return false;
     }
 
-    // 3. Section filter
-    if (resultSectionFilter !== 'ALL') {
-      const sec = String(res.section || '').toUpperCase();
-      if (sec !== resultSectionFilter.toUpperCase()) return false;
+    // 3. School filter
+    if (resultSchoolFilter !== 'ALL') {
+      const sch = String(res.school_name || '').toLowerCase();
+      if (sch !== resultSchoolFilter.toLowerCase()) return false;
     }
 
     return true;
   });
+
+  // Sort by Winner Leaderboard (Highest Marks + Fastest Time) or Recent
+  if (resultSortType === 'winner') {
+    return sortResultsForLeaderboard(filtered);
+  } else {
+    filtered.sort((a, b) => {
+      const dateA = a.submitted_at ? new Date(a.submitted_at).getTime() : 0;
+      const dateB = b.submitted_at ? new Date(b.submitted_at).getTime() : 0;
+      return dateB - dateA;
+    });
+    return filtered.map((item, idx) => ({ ...item, rank: idx + 1 }));
+  }
 }
 
 /**
@@ -1202,7 +1340,7 @@ function renderResultsTable() {
   // Show / hide reset button
   const resetBtn = document.getElementById('btn-clear-results-filter');
   if (resetBtn) {
-    const hasActiveFilters = resultSearchQuery || resultClassFilter !== 'ALL' || resultSectionFilter !== 'ALL';
+    const hasActiveFilters = resultSearchQuery || resultClassFilter !== 'ALL' || resultSchoolFilter !== 'ALL' || resultSortType !== 'winner';
     resetBtn.style.display = hasActiveFilters ? 'inline-block' : 'none';
   }
 
@@ -1222,34 +1360,51 @@ function renderResultsTable() {
     const score = res.score !== null ? res.score : 0;
     const percentage = total > 0 ? ((score / total) * 100).toFixed(1) + '%' : '0%';
 
+    let rankBadge = '';
+    if (res.rank === 1) {
+      rankBadge = `<span class="badge badge-warning" style="font-weight: 800; font-size: 0.85rem; padding: 4px 8px; border: 1px solid #eab308; display: inline-flex; align-items: center; gap: 4px;">🥇 Rank 1 (Winner)</span>`;
+    } else if (res.rank === 2) {
+      rankBadge = `<span class="badge" style="background: #e2e8f0; color: #1e293b; font-weight: 800; font-size: 0.85rem; padding: 4px 8px; display: inline-flex; align-items: center; gap: 4px;">🥈 Rank 2</span>`;
+    } else if (res.rank === 3) {
+      rankBadge = `<span class="badge" style="background: #ffedd5; color: #9a3412; font-weight: 800; font-size: 0.85rem; padding: 4px 8px; display: inline-flex; align-items: center; gap: 4px;">🥉 Rank 3</span>`;
+    } else {
+      rankBadge = `<span class="badge badge-secondary" style="font-weight: 700; font-size: 0.85rem;">#${res.rank}</span>`;
+    }
+
+    const studentTeamHtml = res.student2_name
+      ? `<div>
+           <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student1_name)}</div>
+           <div style="font-size: 0.82rem; color: var(--text-muted);">&amp; <strong>${escapeHtml(res.student2_name)}</strong></div>
+         </div>`
+      : `<div><strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student_name)}</strong></div>`;
+
     const tr = document.createElement('tr');
     tr.innerHTML = `
+      <td>${rankBadge}</td>
+      <td>${studentTeamHtml}</td>
       <td>
-        <strong>${escapeHtml(res.student_name)}</strong>
-        <div style="font-size: 0.75rem; color: var(--text-muted);">${res.user_id}</div>
-      </td>
-      <td>
-        <span class="badge badge-info" style="font-weight: 600;">
-          ${escapeHtml(res.class_name)} &bull; Sec ${escapeHtml(res.section)}
+        <span class="badge badge-info" style="font-weight: 600; font-size: 0.82rem; white-space: normal; line-height: 1.3;">
+          🏫 ${escapeHtml(res.school_name || 'N/A')}
         </span>
       </td>
       <td>
-        <span class="badge badge-warning" style="font-weight: 700;">Set ${escapeHtml(res.assigned_set || 'A')}</span>
+        <span class="badge badge-secondary" style="font-weight: 700;">
+          ${escapeHtml(formatClassName(res.class_name || 'N/A'))}
+        </span>
       </td>
-      <td><strong>${score} / ${total}</strong></td>
-      <td><span class="badge ${score > 0 ? 'badge-success' : 'badge-warning'}">${percentage}</span></td>
+      <td><strong style="font-size: 1rem; color: var(--text-main);">${score}</strong> <span style="font-size: 0.8rem; color: var(--text-muted);">/ ${total}</span></td>
+      <td><span class="badge ${score > 0 ? 'badge-success' : 'badge-warning'}" style="font-weight: 700;">${percentage}</span></td>
+      <td>
+        <span style="font-weight: 700; color: var(--primary); font-size: 0.9rem;">
+          ⏱️ ${escapeHtml(res.time_taken_display || '0s')}
+        </span>
+      </td>
       <td>
         <span class="badge ${res.violations > 0 ? 'badge-danger' : 'badge-info'}">
           ${res.violations} Violations
         </span>
       </td>
-      <td>
-        ${res.auto_submitted ? '<span class="badge badge-danger">Auto-Submitted</span>' : '<span class="badge badge-success">Manual</span>'}
-      </td>
-      <td>
-        ${res.late ? '<span class="badge badge-danger">Late</span>' : '<span class="badge badge-info">On Time</span>'}
-      </td>
-      <td style="font-size: 0.85rem;">${formatDateTime(res.submitted_at)}</td>
+      <td style="font-size: 0.82rem; color: var(--text-muted);">${formatDateTime(res.submitted_at)}</td>
       <td style="text-align: right; white-space: nowrap;">
         <button class="btn btn-primary btn-sm" onclick="viewStudentPaper('${res.id}')" title="Inspect Student's Paper and Answers">
           View Paper 📄
@@ -1286,8 +1441,10 @@ async function viewStudentPaper(attemptId) {
   if (subtitleEl) {
     subtitleEl.innerHTML = `
       <span>${escapeHtml(testTitle)}</span> &bull; 
-      <strong>Class: ${escapeHtml(attempt.class_name)} (Sec ${escapeHtml(attempt.section)})</strong> &bull; 
+      <span class="badge badge-info" style="font-weight: 600;">🏫 ${escapeHtml(attempt.school_name || 'N/A')}</span> &bull; 
+      <strong>Class: ${escapeHtml(formatClassName(attempt.class_name || 'N/A'))}</strong> &bull; 
       <span class="badge badge-warning" style="font-weight: 700;">Set ${escapeHtml(attempt.assigned_set || 'A')}</span> &bull; 
+      <span>⏱️ Time: ${escapeHtml(attempt.time_taken_display || '0s')}</span> &bull; 
       <span>Submitted: ${formatDateTime(attempt.submitted_at)}</span>
       ${attempt.auto_submitted ? ' &bull; <span class="badge badge-danger">Auto-Submitted (Security Lock)</span>' : ''}
     `;
@@ -1554,7 +1711,7 @@ function exportResultsCSV() {
   const test = allTests.find(t => t.id === selectedTestId);
   const testTitle = test ? test.title.replace(/[^a-zA-Z0-9_-]/g, '_') : 'examination';
 
-  const headers = ['Student Name', 'Class', 'Section', 'User ID', 'Assigned Set', 'Score', 'Total', 'Percentage', 'Violations', 'Auto Submitted', 'Late', 'Submitted At'];
+  const headers = ['Rank', 'Student 1', 'Student 2', 'Team Name', 'School Name', 'Class', 'Score', 'Total Marks', 'Percentage', 'Time Taken', 'Violations', 'Auto Submitted', 'Late', 'Submitted At'];
   
   const csvRows = [headers.join(',')];
 
@@ -1565,14 +1722,16 @@ function exportResultsCSV() {
     const submittedTime = r.submitted_at ? `"${r.submitted_at}"` : '""';
 
     const row = [
-      `"${r.student_name.replace(/"/g, '""')}"`,
-      `"${(r.class_name || '').replace(/"/g, '""')}"`,
-      `"${(r.section || '').replace(/"/g, '""')}"`,
-      `"${r.user_id}"`,
-      `"Set ${r.assigned_set || 'A'}"`,
+      r.rank || 1,
+      `"${(r.student1_name || r.student_name || '').replace(/"/g, '""')}"`,
+      `"${(r.student2_name || '').replace(/"/g, '""')}"`,
+      `"${(r.student_name || '').replace(/"/g, '""')}"`,
+      `"${(r.school_name || '').replace(/"/g, '""')}"`,
+      `"${(formatClassName(r.class_name || '')).replace(/"/g, '""')}"`,
       score,
       total,
       `"${pct}"`,
+      `"${(r.time_taken_display || '').replace(/"/g, '""')}"`,
       r.violations,
       r.auto_submitted ? 'YES' : 'NO',
       r.late ? 'YES' : 'NO',

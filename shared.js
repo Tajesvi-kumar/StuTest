@@ -508,3 +508,341 @@ function populateClassSelect(selectEl, selectedValue = null, options = {}) {
   }
 }
 
+/**
+ * ========================================================
+ * DYNAMIC SCHOOL MANAGEMENT UTILITIES (Inter-school Competition)
+ * ========================================================
+ */
+
+const DEFAULT_PORTAL_SCHOOLS = [
+  'VVCMC School No. 1 (Virar)',
+  'VVCMC School No. 2 (Vasai)',
+  'VVCMC School No. 3 (Nallasopara)',
+  'St. Augustine High School',
+  'National English High School',
+  'Carmel Convent High School',
+  'Holy Cross High School',
+  'Expert High School & Jr. College'
+];
+
+/**
+ * Get cached schools from localStorage
+ */
+function getCachedSchools() {
+  try {
+    const raw = localStorage.getItem('stutest_portal_schools');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) {}
+  return [...DEFAULT_PORTAL_SCHOOLS];
+}
+
+/**
+ * Save cached schools to localStorage
+ */
+function setCachedSchools(schoolsList) {
+  try {
+    localStorage.setItem('stutest_portal_schools', JSON.stringify(schoolsList));
+  } catch (e) {}
+}
+
+/**
+ * Fetch all schools across Supabase, Local Node Server, and student profiles
+ */
+async function fetchGlobalSchools() {
+  const schoolSet = new Set(DEFAULT_PORTAL_SCHOOLS);
+
+  // 1. Load cached
+  const cached = getCachedSchools();
+  cached.forEach(s => {
+    const trimmed = (s || '').trim();
+    if (trimmed) schoolSet.add(trimmed);
+  });
+
+  // 2. Try Node backend API /api/schools
+  try {
+    const res = await fetch(apiUrl('/api/schools'));
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        data.forEach(s => {
+          const trimmed = (s || '').trim();
+          if (trimmed) schoolSet.add(trimmed);
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 3. Try Supabase public.schools table
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from('schools')
+        .select('name')
+        .order('name', { ascending: true });
+
+      if (!error && Array.isArray(data)) {
+        data.forEach(row => {
+          if (row && row.name) {
+            schoolSet.add(row.name.trim());
+          }
+        });
+      }
+    } catch (_) {}
+
+    // 4. Discover school names from profiles
+    try {
+      const { data: profSchools } = await sb
+        .from('profiles')
+        .select('school_name');
+
+      if (profSchools && Array.isArray(profSchools)) {
+        profSchools.forEach(p => {
+          if (p && p.school_name && p.school_name !== 'N/A') {
+            schoolSet.add(p.school_name.trim());
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  const result = Array.from(schoolSet).sort((a, b) => a.localeCompare(b));
+  setCachedSchools(result);
+  return result;
+}
+
+/**
+ * Add a new school globally
+ */
+async function addGlobalSchool(name) {
+  const cleanName = (name || '').trim();
+  if (!cleanName) {
+    throw new Error('School name cannot be empty');
+  }
+
+  // Update localStorage
+  const current = getCachedSchools();
+  if (!current.some(s => s.toLowerCase() === cleanName.toLowerCase())) {
+    current.push(cleanName);
+    current.sort((a, b) => a.localeCompare(b));
+    setCachedSchools(current);
+  }
+
+  // Save to Node backend
+  try {
+    await fetch(apiUrl('/api/schools'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    });
+  } catch (_) {}
+
+  // Save to Supabase
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('schools')
+        .insert([{ name: cleanName }]);
+    } catch (e) {
+      console.warn('Could not insert into public.schools table:', e.message);
+    }
+  }
+
+  return await fetchGlobalSchools();
+}
+
+/**
+ * Remove a custom school globally
+ */
+async function removeGlobalSchool(name) {
+  const cleanName = (name || '').trim();
+  if (DEFAULT_PORTAL_SCHOOLS.some(def => def.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error('Default schools cannot be removed');
+  }
+
+  // Update localStorage
+  let current = getCachedSchools();
+  current = current.filter(s => s.toLowerCase() !== cleanName.toLowerCase());
+  setCachedSchools(current);
+
+  // Backend
+  try {
+    await fetch(apiUrl('/api/schools'), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: cleanName })
+    });
+  } catch (_) {}
+
+  // Supabase
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      await sb
+        .from('schools')
+        .delete()
+        .ilike('name', cleanName);
+    } catch (_) {}
+  }
+
+  return await fetchGlobalSchools();
+}
+
+/**
+ * Populate any <select> element with schools
+ */
+function populateSchoolSelect(selectEl, selectedValue = null, options = {}) {
+  if (!selectEl) return;
+  const {
+    includeAll = false,
+    allLabel = 'All Schools',
+    allValue = 'ALL',
+    promptLabel = '-- Select School --',
+    promptValue = ''
+  } = options;
+
+  const schools = getCachedSchools();
+  const prevVal = selectedValue !== null && selectedValue !== undefined ? selectedValue : selectEl.value;
+
+  selectEl.innerHTML = '';
+
+  if (includeAll) {
+    const optAll = document.createElement('option');
+    optAll.value = allValue;
+    optAll.textContent = allLabel;
+    selectEl.appendChild(optAll);
+  } else if (promptLabel) {
+    const optPrompt = document.createElement('option');
+    optPrompt.value = promptValue;
+    optPrompt.textContent = promptLabel;
+    selectEl.appendChild(optPrompt);
+  }
+
+  schools.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s;
+    opt.textContent = s;
+    selectEl.appendChild(opt);
+  });
+
+  // Restore selection
+  if (prevVal) {
+    let matched = false;
+    for (let i = 0; i < selectEl.options.length; i++) {
+      const opt = selectEl.options[i];
+      if (opt.value.toLowerCase() === prevVal.toLowerCase()) {
+        selectEl.selectedIndex = i;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched && prevVal !== 'ALL' && prevVal !== '') {
+      const customOpt = document.createElement('option');
+      customOpt.value = prevVal;
+      customOpt.textContent = prevVal;
+      selectEl.appendChild(customOpt);
+      selectEl.value = prevVal;
+    }
+  }
+}
+
+/**
+ * ========================================================
+ * WINNER LEADERBOARD & TIME TAKEN RANKING UTILITIES
+ * ========================================================
+ */
+
+/**
+ * Calculate test duration in seconds from started_at and submitted_at
+ */
+function calculateDurationSeconds(startedAt, submittedAt) {
+  if (!startedAt || !submittedAt) return 0;
+  try {
+    const start = new Date(startedAt).getTime();
+    const end = new Date(submittedAt).getTime();
+    if (isNaN(start) || isNaN(end) || end < start) return 0;
+    return Math.max(0, Math.round((end - start) / 1000));
+  } catch (_) {
+    return 0;
+  }
+}
+
+/**
+ * Format duration in human-readable format: "14m 20s" or "45s"
+ */
+function formatDuration(seconds) {
+  if (!seconds || seconds <= 0) return '0s';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+
+  if (hrs > 0) {
+    return `${hrs}h ${mins}m ${secs}s`;
+  }
+  if (mins > 0) {
+    return `${mins}m ${secs}s`;
+  }
+  return `${secs}s`;
+}
+
+/**
+ * Sort results list for winner determination:
+ * 1. Score (Highest first)
+ * 2. Time Taken (Least time first)
+ * 3. Violations (Least violations first)
+ * 4. Submission time (Earlier first)
+ * Also assigns rank (1, 2, 3...)
+ */
+function sortResultsForLeaderboard(resultsList) {
+  if (!Array.isArray(resultsList)) return [];
+
+  const enriched = resultsList.map(item => {
+    const durationSec = calculateDurationSeconds(item.started_at, item.submitted_at);
+    return {
+      ...item,
+      time_taken_seconds: durationSec,
+      time_taken_display: formatDuration(durationSec)
+    };
+  });
+
+  enriched.sort((a, b) => {
+    // 1. Highest Score First
+    const scoreA = Number(a.score) || 0;
+    const scoreB = Number(b.score) || 0;
+    if (scoreB !== scoreA) {
+      return scoreB - scoreA;
+    }
+
+    // 2. Fastest Time Taken First (least seconds)
+    // If one took 0s (missing timestamp), treat as non-zero or compare valid ones
+    const timeA = a.time_taken_seconds || 999999;
+    const timeB = b.time_taken_seconds || 999999;
+    if (timeA !== timeB) {
+      return timeA - timeB;
+    }
+
+    // 3. Lowest Violations First
+    const violA = Number(a.violations) || 0;
+    const violB = Number(b.violations) || 0;
+    if (violA !== violB) {
+      return violA - violB;
+    }
+
+    // 4. Submitted Earlier First
+    const dateA = a.submitted_at ? new Date(a.submitted_at).getTime() : 9999999999999;
+    const dateB = b.submitted_at ? new Date(b.submitted_at).getTime() : 9999999999999;
+    return dateA - dateB;
+  });
+
+  // Assign ranks
+  return enriched.map((item, idx) => ({
+    ...item,
+    rank: idx + 1
+  }));
+}
+
+
