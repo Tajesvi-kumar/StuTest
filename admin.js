@@ -14,6 +14,15 @@ let currentQuestions = [];
 let currentResults = [];
 let parsedCsvQuestions = [];
 
+// Results Filter State
+let resultSearchQuery = '';
+let resultClassFilter = 'ALL';
+let resultSectionFilter = 'ALL';
+
+// Paper Review Modal State
+let currentPaperZoom = 'normal';
+let isPaperFullscreen = false;
+
 // Initialize on DOM load
 document.addEventListener('DOMContentLoaded', async () => {
   if (!isConfigured) {
@@ -980,13 +989,106 @@ async function loadResultsForSelectedTest() {
 }
 
 /**
+ * Handle Real-time Results Filter Change (Search, Class, Section)
+ */
+function handleResultsFilterChange() {
+  const searchInput = document.getElementById('result-search-input');
+  const classSelect = document.getElementById('result-class-filter');
+  const secSelect = document.getElementById('result-section-filter');
+
+  resultSearchQuery = searchInput ? searchInput.value.trim() : '';
+  resultClassFilter = classSelect ? classSelect.value : 'ALL';
+  resultSectionFilter = secSelect ? secSelect.value : 'ALL';
+
+  renderResultsTable();
+}
+
+/**
+ * Reset Results Filters
+ */
+function clearResultsFilter() {
+  resultSearchQuery = '';
+  resultClassFilter = 'ALL';
+  resultSectionFilter = 'ALL';
+
+  const searchInput = document.getElementById('result-search-input');
+  const classSelect = document.getElementById('result-class-filter');
+  const secSelect = document.getElementById('result-section-filter');
+
+  if (searchInput) searchInput.value = '';
+  if (classSelect) classSelect.value = 'ALL';
+  if (secSelect) secSelect.value = 'ALL';
+
+  renderResultsTable();
+}
+
+/**
+ * Get Filtered Results based on search query, class, and section
+ */
+function getFilteredResults() {
+  const q = resultSearchQuery.toLowerCase();
+
+  return currentResults.filter(res => {
+    // 1. Search filter (Student Name or User ID)
+    if (q) {
+      const name = (res.student_name || '').toLowerCase();
+      const uid = (res.user_id || '').toLowerCase();
+      if (!name.includes(q) && !uid.includes(q)) return false;
+    }
+
+    // 2. Class filter (flexible matching: Class 8, 8, 8th)
+    if (resultClassFilter !== 'ALL') {
+      const studentClassNum = String(res.class_name || '').replace(/\D/g, '');
+      const targetClassNum = String(resultClassFilter).replace(/\D/g, '');
+      if (studentClassNum && targetClassNum) {
+        if (studentClassNum !== targetClassNum) return false;
+      } else if (String(res.class_name || '').toLowerCase() !== resultClassFilter.toLowerCase()) {
+        return false;
+      }
+    }
+
+    // 3. Section filter
+    if (resultSectionFilter !== 'ALL') {
+      const sec = String(res.section || '').toUpperCase();
+      if (sec !== resultSectionFilter.toUpperCase()) return false;
+    }
+
+    return true;
+  });
+}
+
+/**
  * Render Results Table
  */
 function renderResultsTable() {
   const tbody = document.getElementById('results-table-body');
   tbody.innerHTML = '';
 
-  currentResults.forEach(res => {
+  const filtered = getFilteredResults();
+
+  // Update counter badge
+  const countLabel = document.getElementById('results-count-label');
+  if (countLabel) countLabel.textContent = filtered.length;
+
+  // Show / hide reset button
+  const resetBtn = document.getElementById('btn-clear-results-filter');
+  if (resetBtn) {
+    const hasActiveFilters = resultSearchQuery || resultClassFilter !== 'ALL' || resultSectionFilter !== 'ALL';
+    resetBtn.style.display = hasActiveFilters ? 'inline-block' : 'none';
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="10" style="text-align: center; color: var(--text-muted); padding: 2.5rem;">
+          No submissions match your search or filter criteria.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  filtered.forEach(res => {
     const total = res.total || 0;
     const score = res.score !== null ? res.score : 0;
     const percentage = total > 0 ? ((score / total) * 100).toFixed(1) + '%' : '0%';
@@ -1065,6 +1167,7 @@ async function viewStudentPaper(attemptId) {
   statsEl.innerHTML = '';
   listEl.innerHTML = '<div style="text-align: center; padding: 2rem; color: var(--text-muted);">Loading student paper answers...</div>';
   modal.style.display = 'flex';
+  setPaperZoom(currentPaperZoom || 'normal');
 
   try {
     const sb = getSupabase();
@@ -1250,6 +1353,42 @@ async function viewStudentPaper(attemptId) {
 function closePaperModal() {
   const modal = document.getElementById('paper-modal');
   if (modal) modal.style.display = 'none';
+  if (isPaperFullscreen) togglePaperFullscreen();
+}
+
+/**
+ * Set Paper Review Zoom Level (normal, large, xlarge)
+ */
+function setPaperZoom(level) {
+  currentPaperZoom = level;
+  const modal = document.getElementById('paper-modal');
+  if (!modal) return;
+
+  modal.classList.remove('paper-zoom-normal', 'paper-zoom-large', 'paper-zoom-xlarge');
+  modal.classList.add(`paper-zoom-${level}`);
+
+  const btns = ['normal', 'large', 'xlarge'];
+  btns.forEach(b => {
+    const btn = document.getElementById(`btn-zoom-${b}`);
+    if (btn) btn.classList.toggle('active', b === level);
+  });
+}
+
+/**
+ * Toggle Fullscreen / Maximize Paper Modal
+ */
+function togglePaperFullscreen() {
+  isPaperFullscreen = !isPaperFullscreen;
+  const content = document.getElementById('paper-modal-content');
+  const btn = document.getElementById('btn-paper-fullscreen');
+
+  if (content) {
+    content.classList.toggle('paper-modal-fullscreen', isPaperFullscreen);
+  }
+  if (btn) {
+    btn.innerHTML = isPaperFullscreen ? '🗗 Restore' : '⛶ Maximize';
+    btn.title = isPaperFullscreen ? 'Normal size modal pe wapis jayein' : 'Badi screen (Full Screen) karein';
+  }
 }
 
 /**
@@ -1274,11 +1413,12 @@ async function deleteAttempt(attemptId, studentName) {
 }
 
 /**
- * Export Results to CSV File
+ * Export Results to CSV File (Honors Class filter and Search)
  */
 function exportResultsCSV() {
-  if (!currentResults || currentResults.length === 0) {
-    toast('No results available to export.', 'warning');
+  const recordsToExport = getFilteredResults();
+  if (!recordsToExport || recordsToExport.length === 0) {
+    toast('No results matching the filter to export.', 'warning');
     return;
   }
 
@@ -1289,7 +1429,7 @@ function exportResultsCSV() {
   
   const csvRows = [headers.join(',')];
 
-  currentResults.forEach(r => {
+  recordsToExport.forEach(r => {
     const total = r.total || 0;
     const score = r.score !== null ? r.score : 0;
     const pct = total > 0 ? ((score / total) * 100).toFixed(1) + '%' : '0%';
@@ -1323,5 +1463,5 @@ function exportResultsCSV() {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-  toast('Results CSV exported successfully!', 'success');
+  toast(`Exported ${recordsToExport.length} filtered results to CSV!`, 'success');
 }

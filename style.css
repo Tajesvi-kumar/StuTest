@@ -1004,3 +1004,78 @@ body {
     padding: 0.75rem 1rem;
   }
 }
+
+/* Fullscreen & Enlarge Paper Modal */
+.modal-content.paper-modal-fullscreen {
+  max-width: 98vw !important;
+  width: 98vw !important;
+  max-height: 96vh !important;
+  height: 96vh !important;
+}
+
+/* Paper Modal Zoom Levels (Normal, Large, Extra Large) */
+#paper-modal.paper-zoom-normal .review-q-title {
+  font-size: 1.15rem;
+}
+#paper-modal.paper-zoom-normal .review-option {
+  font-size: 1rem;
+  padding: 0.85rem 1.15rem;
+}
+
+#paper-modal.paper-zoom-large .review-q-title {
+  font-size: 1.35rem;
+  line-height: 1.6;
+  color: var(--text-main);
+  font-weight: 750;
+}
+#paper-modal.paper-zoom-large .review-option {
+  font-size: 1.15rem;
+  padding: 1rem 1.35rem;
+}
+#paper-modal.paper-zoom-large .review-pill {
+  font-size: 0.85rem;
+  padding: 4px 10px;
+}
+#paper-modal.paper-zoom-large .review-header span {
+  font-size: 1rem !important;
+}
+
+#paper-modal.paper-zoom-xlarge .review-q-title {
+  font-size: 1.55rem;
+  line-height: 1.7;
+  color: var(--text-main);
+  font-weight: 800;
+}
+#paper-modal.paper-zoom-xlarge .review-option {
+  font-size: 1.3rem;
+  padding: 1.25rem 1.5rem;
+}
+#paper-modal.paper-zoom-xlarge .review-option strong {
+  font-size: 1.35rem;
+  width: 28px;
+}
+#paper-modal.paper-zoom-xlarge .review-pill {
+  font-size: 0.95rem;
+  padding: 5px 12px;
+}
+#paper-modal.paper-zoom-xlarge .review-header span {
+  font-size: 1.15rem !important;
+}
+#paper-modal.paper-zoom-xlarge .review-stat-num {
+  font-size: 1.85rem;
+}
+#paper-modal.paper-zoom-xlarge .review-stat-label {
+  font-size: 0.95rem;
+}
+
+.btn-paper-zoom {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.btn-paper-zoom.active {
+  background: var(--primary) !important;
+  color: #fff !important;
+}
