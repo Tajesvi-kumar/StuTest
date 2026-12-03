@@ -548,163 +548,182 @@ function populateClassSelect(selectEl, selectedValue = null, options = {}) {
 
 /**
  * ========================================================
- * DYNAMIC SCHOOL MANAGEMENT UTILITIES (Inter-school Competition)
+ * DYNAMIC SECTION MANAGEMENT UTILITIES
  * ========================================================
  */
 
-const DEFAULT_PORTAL_SCHOOLS = [
-  'VVCMC School No. 1 (Virar)',
-  'VVCMC School No. 2 (Vasai)',
-  'VVCMC School No. 3 (Nallasopara)',
-  'St. Augustine High School',
-  'National English High School',
-  'Carmel Convent High School',
-  'Holy Cross High School',
-  'Expert High School & Jr. College'
-];
+const DEFAULT_PORTAL_SECTIONS = ['A', 'B', 'C', 'D'];
 
 /**
- * Get cached schools from localStorage
+ * Cleanly normalize section value:
+ * 'e' -> 'E', 'Section E' -> 'E', 'Sec B' -> 'B', 'Rose' -> 'Rose'
  */
-function getCachedSchools() {
+function formatSectionValue(input) {
+  let str = (input || '').trim();
+  if (!str) return '';
+  const match = str.match(/^(?:section|sec)\s*[-:]?\s*(.+)$/i);
+  if (match) {
+    str = match[1].trim();
+  }
+  if (str.length === 1) {
+    return str.toUpperCase();
+  }
+  return str;
+}
+
+/**
+ * Display label for section dropdowns: 'A' -> 'Section A', 'Rose' -> 'Section Rose'
+ */
+function formatSectionLabel(input) {
+  const val = formatSectionValue(input);
+  if (!val) return '';
+  if (/^(?:section|sec)\b/i.test(val)) return val;
+  return 'Section ' + val;
+}
+
+/**
+ * Flexible section matcher ('A' matches 'Section A', 'Sec A', 'a')
+ */
+function isSectionMatch(studentSec, targetSec) {
+  if (!targetSec || targetSec === 'ALL') return true;
+  if (!studentSec) return false;
+  return formatSectionValue(studentSec).toLowerCase() === formatSectionValue(targetSec).toLowerCase();
+}
+
+/**
+ * Get cached sections from localStorage
+ */
+function getCachedSections() {
   try {
-    const raw = localStorage.getItem('stutest_portal_schools');
+    const raw = localStorage.getItem('stutest_portal_sections');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch (e) {}
-  const removed = getRemovedSchools().map(r => r.toLowerCase());
-  return DEFAULT_PORTAL_SCHOOLS.filter(s => !removed.includes(s.toLowerCase()));
+  const removed = getRemovedSections().map(r => formatSectionValue(r).toLowerCase());
+  return DEFAULT_PORTAL_SECTIONS.filter(s => !removed.includes(s.toLowerCase()));
 }
 
 /**
- * Save cached schools to localStorage
+ * Save cached sections to localStorage
  */
-function setCachedSchools(schoolsList) {
+function setCachedSections(sectionsList) {
   try {
-    localStorage.setItem('stutest_portal_schools', JSON.stringify(schoolsList));
+    localStorage.setItem('stutest_portal_sections', JSON.stringify(sectionsList));
   } catch (e) {}
 }
 
 /**
- * Removed schools tracking
+ * Removed sections tracking
  */
-function getRemovedSchools() {
+function getRemovedSections() {
   try {
-    const raw = localStorage.getItem('stutest_removed_schools');
+    const raw = localStorage.getItem('stutest_removed_sections');
     if (raw) return JSON.parse(raw);
   } catch (_) {}
   return [];
 }
 
-function setRemovedSchools(list) {
+function setRemovedSections(list) {
   try {
-    localStorage.setItem('stutest_removed_schools', JSON.stringify(list));
+    localStorage.setItem('stutest_removed_sections', JSON.stringify(list));
   } catch (_) {}
 }
 
 /**
- * Fetch all schools across Supabase, Local Node Server, and student profiles
+ * Fetch all sections across local cache, Node server API, and Supabase
  */
-async function fetchGlobalSchools() {
-  const removed = getRemovedSchools().map(r => r.toLowerCase());
-  const schoolSet = new Set(DEFAULT_PORTAL_SCHOOLS.filter(s => !removed.includes(s.toLowerCase())));
+async function fetchGlobalSections() {
+  const removed = getRemovedSections().map(r => formatSectionValue(r).toLowerCase());
+  const sectionMap = new Map();
+
+  const addSec = (raw) => {
+    const val = formatSectionValue(raw);
+    if (!val) return;
+    const key = val.toLowerCase();
+    if (!removed.includes(key) && !sectionMap.has(key)) {
+      sectionMap.set(key, val);
+    }
+  };
+
+  DEFAULT_PORTAL_SECTIONS.forEach(addSec);
 
   // 1. Load cached
-  const cached = getCachedSchools();
-  cached.forEach(s => {
-    const trimmed = (s || '').trim();
-    if (trimmed && !removed.includes(trimmed.toLowerCase())) schoolSet.add(trimmed);
-  });
+  getCachedSections().forEach(addSec);
 
-  // 2. Try Node backend API /api/schools
+  // 2. Try Node backend API /api/sections
   try {
-    const res = await fetch(apiUrl('/api/schools'));
+    const res = await fetch(apiUrl('/api/sections'));
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data)) {
-        data.forEach(s => {
-          const trimmed = (s || '').trim();
-          if (trimmed && !removed.includes(trimmed.toLowerCase())) schoolSet.add(trimmed);
-        });
+        data.forEach(addSec);
       }
     }
   } catch (_) {}
 
-  // 3. Try Supabase public.schools table
+  // 3. Try Supabase public.sections table & profiles table
   const sb = getSupabase();
   if (sb) {
     try {
       const { data, error } = await sb
-        .from('schools')
+        .from('sections')
         .select('name')
+        .order('position', { ascending: true })
         .order('name', { ascending: true });
 
       if (!error && Array.isArray(data)) {
-        data.forEach(row => {
-          if (row && row.name) {
-            const trimmed = row.name.trim();
-            if (trimmed && !removed.includes(trimmed.toLowerCase())) {
-              schoolSet.add(trimmed);
-            }
-          }
-        });
+        data.forEach(row => { if (row && row.name) addSec(row.name); });
       }
     } catch (_) {}
 
-    // 4. Discover school names from profiles
     try {
-      const { data: profSchools } = await sb
+      const { data: profSecs } = await sb
         .from('profiles')
-        .select('school_name');
+        .select('section');
 
-      if (profSchools && Array.isArray(profSchools)) {
-        profSchools.forEach(p => {
-          if (p && p.school_name && p.school_name !== 'N/A') {
-            const trimmed = p.school_name.trim();
-            if (trimmed && !removed.includes(trimmed.toLowerCase())) {
-              schoolSet.add(trimmed);
-            }
-          }
+      if (profSecs && Array.isArray(profSecs)) {
+        profSecs.forEach(p => {
+          if (p && p.section && p.section !== 'N/A') addSec(p.section);
         });
       }
     } catch (_) {}
   }
 
-  const result = Array.from(schoolSet).sort((a, b) => a.localeCompare(b));
-  setCachedSchools(result);
+  const result = Array.from(sectionMap.values()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  setCachedSections(result);
   return result;
 }
 
 /**
- * Add a new school globally
+ * Add a new section globally
  */
-async function addGlobalSchool(name) {
-  const cleanName = (name || '').trim();
-  if (!cleanName) {
-    throw new Error('School name cannot be empty');
+async function addGlobalSection(name) {
+  const cleanVal = formatSectionValue(name);
+  if (!cleanVal) {
+    throw new Error('Section name cannot be empty');
   }
 
-  // Un-remove if was previously marked removed
-  let removed = getRemovedSchools();
-  removed = removed.filter(r => r.toLowerCase() !== cleanName.toLowerCase());
-  setRemovedSchools(removed);
+  // Un-remove if previously marked removed
+  let removed = getRemovedSections();
+  removed = removed.filter(r => !isSectionMatch(r, cleanVal));
+  setRemovedSections(removed);
 
   // Update localStorage
-  const current = getCachedSchools();
-  if (!current.some(s => s.toLowerCase() === cleanName.toLowerCase())) {
-    current.push(cleanName);
-    current.sort((a, b) => a.localeCompare(b));
-    setCachedSchools(current);
+  const current = getCachedSections();
+  if (!current.some(s => isSectionMatch(s, cleanVal))) {
+    current.push(cleanVal);
+    current.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    setCachedSections(current);
   }
 
   // Save to Node backend
   try {
-    await fetch(apiUrl('/api/schools'), {
+    await fetch(apiUrl('/api/sections'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: cleanName })
+      body: JSON.stringify({ name: cleanVal })
     });
   } catch (_) {}
 
@@ -713,41 +732,41 @@ async function addGlobalSchool(name) {
   if (sb) {
     try {
       await sb
-        .from('schools')
-        .insert([{ name: cleanName }]);
+        .from('sections')
+        .insert([{ name: cleanVal }]);
     } catch (e) {
-      console.warn('Could not insert into public.schools table:', e.message);
+      console.warn('Could not insert into public.sections table:', e.message);
     }
   }
 
-  return await fetchGlobalSchools();
+  return await fetchGlobalSections();
 }
 
 /**
- * Remove any school globally (including default or custom)
+ * Remove any section globally
  */
-async function removeGlobalSchool(name) {
-  const cleanName = (name || '').trim();
-  if (!cleanName) return getCachedSchools();
+async function removeGlobalSection(name) {
+  const cleanVal = formatSectionValue(name);
+  if (!cleanVal) return getCachedSections();
 
-  // Add to removed schools tracking
-  const removed = getRemovedSchools();
-  if (!removed.some(r => r.toLowerCase() === cleanName.toLowerCase())) {
-    removed.push(cleanName.toLowerCase());
-    setRemovedSchools(removed);
+  // Add to removed sections tracking
+  const removed = getRemovedSections();
+  if (!removed.some(r => isSectionMatch(r, cleanVal))) {
+    removed.push(cleanVal.toLowerCase());
+    setRemovedSections(removed);
   }
 
   // Update localStorage
-  let current = getCachedSchools();
-  current = current.filter(s => s.toLowerCase() !== cleanName.toLowerCase());
-  setCachedSchools(current);
+  let current = getCachedSections();
+  current = current.filter(s => !isSectionMatch(s, cleanVal));
+  setCachedSections(current);
 
   // Backend
   try {
-    await fetch(apiUrl('/api/schools'), {
+    await fetch(apiUrl('/api/sections'), {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: cleanName })
+      body: JSON.stringify({ name: cleanVal })
     });
   } catch (_) {}
 
@@ -756,38 +775,39 @@ async function removeGlobalSchool(name) {
   if (sb) {
     try {
       await sb
-        .from('schools')
+        .from('sections')
         .delete()
-        .ilike('name', cleanName);
+        .ilike('name', cleanVal);
     } catch (_) {}
   }
 
-  return await fetchGlobalSchools();
+  return await fetchGlobalSections();
 }
 
 /**
- * Reset schools list to default schools
+ * Reset sections list to default (A, B, C, D)
  */
-async function resetGlobalSchoolsToDefaults() {
-  setRemovedSchools([]);
-  setCachedSchools([...DEFAULT_PORTAL_SCHOOLS]);
-  return await fetchGlobalSchools();
+async function resetGlobalSectionsToDefaults() {
+  setRemovedSections([]);
+  setCachedSections([...DEFAULT_PORTAL_SECTIONS]);
+  return await fetchGlobalSections();
 }
 
 /**
- * Populate any <select> element with schools
+ * Populate any <select> element with sections
  */
-function populateSchoolSelect(selectEl, selectedValue = null, options = {}) {
+function populateSectionSelect(selectEl, selectedValue = null, options = {}) {
   if (!selectEl) return;
   const {
     includeAll = false,
-    allLabel = 'All Schools',
+    allLabel = 'All Sections',
     allValue = 'ALL',
-    promptLabel = '-- Select School --',
-    promptValue = ''
+    promptLabel = '-- Select Section --',
+    promptValue = '',
+    shortLabel = false
   } = options;
 
-  const schools = getCachedSchools();
+  const sections = getCachedSections();
   const prevVal = selectedValue !== null && selectedValue !== undefined ? selectedValue : selectEl.value;
 
   selectEl.innerHTML = '';
@@ -804,10 +824,10 @@ function populateSchoolSelect(selectEl, selectedValue = null, options = {}) {
     selectEl.appendChild(optPrompt);
   }
 
-  schools.forEach(s => {
+  sections.forEach(s => {
     const opt = document.createElement('option');
     opt.value = s;
-    opt.textContent = s;
+    opt.textContent = shortLabel ? `Sec ${s}` : formatSectionLabel(s);
     selectEl.appendChild(opt);
   });
 
@@ -816,7 +836,7 @@ function populateSchoolSelect(selectEl, selectedValue = null, options = {}) {
     let matched = false;
     for (let i = 0; i < selectEl.options.length; i++) {
       const opt = selectEl.options[i];
-      if (opt.value.toLowerCase() === prevVal.toLowerCase()) {
+      if (opt.value === prevVal || (prevVal !== 'ALL' && isSectionMatch(opt.value, prevVal))) {
         selectEl.selectedIndex = i;
         matched = true;
         break;
@@ -824,10 +844,10 @@ function populateSchoolSelect(selectEl, selectedValue = null, options = {}) {
     }
     if (!matched && prevVal !== 'ALL' && prevVal !== '') {
       const customOpt = document.createElement('option');
-      customOpt.value = prevVal;
-      customOpt.textContent = prevVal;
+      customOpt.value = formatSectionValue(prevVal);
+      customOpt.textContent = shortLabel ? `Sec ${formatSectionValue(prevVal)}` : formatSectionLabel(prevVal);
       selectEl.appendChild(customOpt);
-      selectEl.value = prevVal;
+      selectEl.value = customOpt.value;
     }
   }
 }

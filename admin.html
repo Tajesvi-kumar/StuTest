@@ -7,8 +7,8 @@
   <link rel="icon" type="image/jpeg" href="logo.jpg">
   <link rel="stylesheet" href="style.css?v=4">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=3"></script>
-  <script src="shared.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="shared.js?v=4"></script>
 </head>
 <body>
 
@@ -75,7 +75,7 @@
               </select>
             </div>
             <button class="btn btn-secondary btn-sm" type="button" onclick="openAddClassModal()" title="Add Custom Class or Course">+ Add Class</button>
-            <button class="btn btn-secondary btn-sm" type="button" onclick="openAddSchoolModal()" title="Manage Participating Schools">🏫 Add School</button>
+            <button class="btn btn-secondary btn-sm" type="button" onclick="openAddSectionModal()" title="Add or Manage Student Sections">+ Add Section</button>
             <button class="btn btn-primary btn-sm" onclick="openCreateTestModal()">+ Create Test</button>
           </div>
         </div>
@@ -273,16 +273,16 @@
       </div>
     </div>
 
-    <!-- TAB 3: RESULTS & WINNER LEADERBOARD -->
+    <!-- TAB 3: RESULTS MANAGEMENT -->
     <div id="tab-content-results" class="admin-tab-pane" style="display: none;">
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
           <div>
-            <h2 class="card-title" style="margin-bottom: 0.25rem;">Inter-School Competition Results & Winner Leaderboard</h2>
-            <p class="card-desc">Rankings auto-sorted by Highest Marks & Fastest Completion Time. Filter by Class to view class winners.</p>
+            <h2 class="card-title" style="margin-bottom: 0.25rem;">Student Submissions &amp; Winner Leaderboard</h2>
+            <p class="card-desc">Review test scores, inspect student papers, filter by class or section, and search by student name.</p>
           </div>
           <div style="display: flex; gap: 0.6rem; align-items: center;">
-            <button class="btn btn-secondary" onclick="openAddSchoolModal()">🏫 Add School</button>
+            <button class="btn btn-secondary" onclick="openAddSectionModal()">+ Add Section</button>
             <button class="btn btn-secondary" onclick="exportResultsCSV()">📥 Export Results CSV</button>
           </div>
         </div>
@@ -291,7 +291,7 @@
         <div style="background: var(--bg-color); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.85rem;">
           <div style="display: flex; align-items: center; gap: 0.75rem; flex: 1; min-width: 280px; flex-wrap: wrap;">
             <div style="position: relative; flex: 1; min-width: 180px; max-width: 260px;">
-              <input type="text" class="form-input" id="result-search-input" placeholder="🔍 Search student or school..." oninput="handleResultsFilterChange()" style="padding: 0.4rem 0.65rem; font-size: 0.85rem;">
+              <input type="text" class="form-input" id="result-search-input" placeholder="🔍 Search student name..." oninput="handleResultsFilterChange()" style="padding: 0.4rem 0.65rem; font-size: 0.85rem;">
             </div>
             <div style="display: flex; align-items: center; gap: 0.35rem;">
               <label for="result-class-filter" style="font-size: 0.85rem; font-weight: 600; white-space: nowrap;">Class:</label>
@@ -300,9 +300,9 @@
               </select>
             </div>
             <div style="display: flex; align-items: center; gap: 0.35rem;">
-              <label for="result-school-filter" style="font-size: 0.85rem; font-weight: 600; white-space: nowrap;">School:</label>
-              <select class="form-select" id="result-school-filter" style="width: auto; padding: 0.4rem 0.65rem; font-size: 0.85rem;" onchange="handleResultsFilterChange()">
-                <option value="ALL">All Schools</option>
+              <label for="result-section-filter" style="font-size: 0.85rem; font-weight: 600; white-space: nowrap;">Section:</label>
+              <select class="form-select" id="result-section-filter" style="width: auto; padding: 0.4rem 0.65rem; font-size: 0.85rem;" onchange="handleResultsFilterChange()">
+                <option value="ALL">All Sections</option>
               </select>
             </div>
             <div style="display: flex; align-items: center; gap: 0.35rem;">
@@ -325,9 +325,9 @@
             <thead>
               <tr>
                 <th style="width: 130px;">Rank</th>
-                <th>Student Team (2 Members)</th>
-                <th>School Name</th>
+                <th>Student Name</th>
                 <th>Class</th>
+                <th>Section</th>
                 <th>Score</th>
                 <th>Percentage</th>
                 <th>Time Taken ⏱️</th>
@@ -484,39 +484,39 @@
     </div>
   </div>
 
-  <!-- ADD / MANAGE SCHOOL MODAL -->
-  <div class="modal-overlay" id="add-school-modal" style="display: none;">
-    <div class="modal-content" style="max-width: 520px;">
+  <!-- ADD / MANAGE SECTION MODAL -->
+  <div class="modal-overlay" id="add-section-modal" style="display: none;">
+    <div class="modal-content" style="max-width: 480px;">
       <div class="modal-header">
-        <h3 class="modal-title">Manage Competition Schools</h3>
-        <button class="modal-close" onclick="closeAddSchoolModal()">&times;</button>
+        <h3 class="modal-title">Manage Student Sections</h3>
+        <button class="modal-close" onclick="closeAddSectionModal()">&times;</button>
       </div>
       
       <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.5;">
-        Add participating schools for this inter-school competition. Students will instantly see them in their registration dropdown, and submissions will show the school name.
+        Add new sections (e.g. <strong>E</strong>, <strong>F</strong>, <strong>Alpha</strong>, <strong>Rose</strong>). Students will instantly see them in their registration and profile Section dropdown.
       </p>
 
-      <form id="form-add-school" onsubmit="handleAddNewSchool(event)">
+      <form id="form-add-section" onsubmit="handleAddNewSection(event)">
         <div style="display: flex; gap: 0.5rem; margin-bottom: 1.25rem;">
-          <input type="text" class="form-input" id="new-school-input" placeholder="e.g. St. Xavier's High School" required style="flex: 1;">
-          <button type="submit" class="btn btn-primary" id="btn-submit-add-school">+ Add School</button>
+          <input type="text" class="form-input" id="new-section-input" placeholder="e.g. E, F, Alpha" required style="flex: 1;">
+          <button type="submit" class="btn btn-primary" id="btn-submit-add-section">+ Add Section</button>
         </div>
       </form>
 
       <div>
-        <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.5rem;">Current Participating Schools:</label>
-        <div id="schools-chips-list" style="display: flex; flex-wrap: wrap; gap: 0.5rem; max-height: 200px; overflow-y: auto; padding: 0.6rem; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+        <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.5rem;">Current Available Sections:</label>
+        <div id="sections-chips-list" style="display: flex; flex-wrap: wrap; gap: 0.5rem; max-height: 180px; overflow-y: auto; padding: 0.6rem; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
           <!-- chips populated dynamically -->
         </div>
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.5rem;">
-        <button class="btn btn-link" type="button" style="padding: 0; font-size: 0.8rem; color: var(--text-muted); background: none; border: none; cursor: pointer; text-decoration: underline;" onclick="handleResetSchoolsToDefaults()">↺ Reset to Defaults</button>
-        <button class="btn btn-secondary" type="button" onclick="closeAddSchoolModal()">Done</button>
+        <button class="btn btn-link" type="button" style="padding: 0; font-size: 0.8rem; color: var(--text-muted); background: none; border: none; cursor: pointer; text-decoration: underline;" onclick="handleResetSectionsToDefaults()">↺ Reset to Defaults</button>
+        <button class="btn btn-secondary" type="button" onclick="closeAddSectionModal()">Done</button>
       </div>
     </div>
   </div>
 
-  <script src="admin.js?v=6"></script>
+  <script src="admin.js?v=7"></script>
 </body>
 </html>

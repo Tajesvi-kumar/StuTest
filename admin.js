@@ -17,7 +17,7 @@ let parsedCsvQuestions = [];
 // Results Filter State
 let resultSearchQuery = '';
 let resultClassFilter = 'ALL';
-let resultSchoolFilter = 'ALL';
+let resultSectionFilter = 'ALL';
 let resultSortType = 'winner';
 
 // Paper Review Modal State
@@ -63,9 +63,9 @@ async function verifyAdminAccess() {
     nameEl.textContent = adminProfile.full_name || adminUser.email;
   }
 
-  // Load classes & populate dropdowns
+  // Load classes & sections & populate dropdowns
   await refreshAdminClassDropdowns();
-  await refreshAdminSchoolDropdowns();
+  await refreshAdminSectionDropdowns();
 
   // Load initial tests list
   await loadAllTests();
@@ -215,101 +215,102 @@ async function handleDeleteClass(className) {
 
 /**
  * ========================================================
- * DYNAMIC SCHOOL MANAGEMENT FOR INTER-SCHOOL COMPETITION
+ * DYNAMIC SECTION MANAGEMENT FOR TEACHER DASHBOARD
  * ========================================================
  */
 
 /**
- * Refresh School dropdowns and chips in Teacher Dashboard
+ * Refresh Section dropdowns and chips in Teacher Dashboard
  */
-async function refreshAdminSchoolDropdowns() {
-  const schools = await fetchGlobalSchools();
-  const schoolSelect = document.getElementById('result-school-filter');
-  if (schoolSelect) {
-    populateSchoolSelect(schoolSelect, resultSchoolFilter, { includeAll: true, allLabel: 'All Schools' });
+async function refreshAdminSectionDropdowns() {
+  const sections = await fetchGlobalSections();
+  const secSelect = document.getElementById('result-section-filter');
+  if (secSelect) {
+    populateSectionSelect(secSelect, resultSectionFilter, { includeAll: true, allLabel: 'All Sections', shortLabel: true });
   }
-  renderSchoolsChips(schools);
+  renderSectionsChips(sections);
 }
 
 /**
- * Open Manage Schools Modal
+ * Open Manage Sections Modal
  */
-function openAddSchoolModal() {
-  const modal = document.getElementById('add-school-modal');
+function openAddSectionModal() {
+  const modal = document.getElementById('add-section-modal');
   if (!modal) return;
   modal.style.display = 'flex';
-  const input = document.getElementById('new-school-input');
+  const input = document.getElementById('new-section-input');
   if (input) {
     input.value = '';
     setTimeout(() => input.focus(), 100);
   }
-  renderSchoolsChips();
+  renderSectionsChips();
 }
 
 /**
- * Close Manage Schools Modal
+ * Close Manage Sections Modal
  */
-function closeAddSchoolModal() {
-  const modal = document.getElementById('add-school-modal');
+function closeAddSectionModal() {
+  const modal = document.getElementById('add-section-modal');
   if (modal) modal.style.display = 'none';
 }
 
 /**
- * Render participating schools as chips with delete option for any school
+ * Render sections as chips with delete option for any section
  */
-function renderSchoolsChips(schoolsList) {
-  const container = document.getElementById('schools-chips-list');
+function renderSectionsChips(sectionsList) {
+  const container = document.getElementById('sections-chips-list');
   if (!container) return;
-  const schools = schoolsList || getCachedSchools();
+  const sections = sectionsList || getCachedSections();
   container.innerHTML = '';
 
-  if (schools.length === 0) {
-    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 0.5rem;">No schools configured. Add participating schools above or reset to defaults.</span>';
+  if (sections.length === 0) {
+    container.innerHTML = '<span style="color: var(--text-muted); font-size: 0.85rem; padding: 0.5rem;">No sections configured. Add one above or reset to defaults.</span>';
     return;
   }
 
-  schools.forEach(s => {
+  sections.forEach(s => {
     const chip = document.createElement('div');
-    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.8rem; border-radius: 999px; font-size: 0.85rem; font-weight: 500; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
+    chip.style.cssText = 'display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-main);';
     chip.innerHTML = `
-      <span>🏫 <strong>${escapeHtml(s)}</strong></span>
-      <button type="button" onclick="handleDeleteSchool('${escapeHtml(s)}')" title="Remove ${escapeHtml(s)}" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1.15rem; line-height: 1; padding: 0 0 0 4px; display: inline-flex; align-items: center;" onmouseover="this.style.opacity='0.6'" onmouseout="this.style.opacity='1'">&times;</button>
+      <span>${escapeHtml(formatSectionLabel(s))}</span>
+      <button type="button" onclick="handleDeleteSection('${escapeHtml(s)}')" title="Remove ${escapeHtml(formatSectionLabel(s))}" style="background: none; border: none; color: var(--danger); cursor: pointer; font-size: 1.15rem; line-height: 1; padding: 0 0 0 4px; display: inline-flex; align-items: center;" onmouseover="this.style.opacity='0.6'" onmouseout="this.style.opacity='1'">&times;</button>
     `;
     container.appendChild(chip);
   });
 }
 
 /**
- * Reset Schools to Defaults
+ * Reset Sections to Defaults
  */
-async function handleResetSchoolsToDefaults() {
-  if (!confirm('Are you sure you want to reset participating schools to defaults?')) return;
+async function handleResetSectionsToDefaults() {
+  if (!confirm('Are you sure you want to reset sections list to defaults (Section A, B, C, D)?')) return;
   try {
-    await resetGlobalSchoolsToDefaults();
-    await refreshAdminSchoolDropdowns();
-    toast('Schools reset to defaults!', 'success');
+    await resetGlobalSectionsToDefaults();
+    await refreshAdminSectionDropdowns();
+    toast('Sections reset to defaults (A, B, C, D)!', 'success');
   } catch (err) {
     toast(err.message, 'error');
   }
 }
 
 /**
- * Add New School handler
+ * Add New Section handler
  */
-async function handleAddNewSchool(e) {
+async function handleAddNewSection(e) {
   if (e) e.preventDefault();
-  const input = document.getElementById('new-school-input');
-  const btn = document.getElementById('btn-submit-add-school');
+  const input = document.getElementById('new-section-input');
+  const btn = document.getElementById('btn-submit-add-section');
   if (!input) return;
   const val = input.value.trim();
   if (!val) return;
 
   if (btn) btn.disabled = true;
   try {
-    await addGlobalSchool(val);
+    const formatted = formatSectionValue(val);
+    await addGlobalSection(val);
     input.value = '';
-    await refreshAdminSchoolDropdowns();
-    toast(`School "${val}" added successfully!`, 'success');
+    await refreshAdminSectionDropdowns();
+    toast(`Section "${formatSectionLabel(formatted)}" added successfully!`, 'success');
   } catch (err) {
     toast(err.message, 'error');
   } finally {
@@ -318,14 +319,14 @@ async function handleAddNewSchool(e) {
 }
 
 /**
- * Delete Custom School handler
+ * Delete Section handler
  */
-async function handleDeleteSchool(schoolName) {
-  if (!confirm(`Are you sure you want to remove "${schoolName}"?`)) return;
+async function handleDeleteSection(secName) {
+  if (!confirm(`Are you sure you want to remove "${formatSectionLabel(secName)}"?`)) return;
   try {
-    await removeGlobalSchool(schoolName);
-    await refreshAdminSchoolDropdowns();
-    toast(`School "${schoolName}" removed.`, 'info');
+    await removeGlobalSection(secName);
+    await refreshAdminSectionDropdowns();
+    toast(`Section "${formatSectionLabel(secName)}" removed.`, 'info');
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -1245,12 +1246,26 @@ async function loadResultsForSelectedTest() {
       }
     } catch (_) {}
 
-    // 3. Fallback: Fetch profiles from public.profiles
+    // 3. Fallback: Fetch profiles from public.profiles safely
     const userIds = attempts.map(a => a.user_id);
-    const { data: profiles, error: profErr } = await sb
-      .from('profiles')
-      .select('id, full_name, student1_name, student2_name, school_name, class_name')
-      .in('id', userIds);
+    let profiles = null;
+    let profErr = null;
+    try {
+      const res = await sb
+        .from('profiles')
+        .select('id, full_name, class_name, section')
+        .in('id', userIds);
+      profiles = res.data;
+      profErr = res.error;
+      if (profErr) {
+        const resFallback = await sb
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', userIds);
+        profiles = resFallback.data;
+        profErr = resFallback.error;
+      }
+    } catch (_) {}
 
     const profMap = {};
     if (!profErr && profiles) {
@@ -1262,11 +1277,9 @@ async function loadResultsForSelectedTest() {
     currentResults = attempts.map(a => {
       const meta = studentMetaMap[a.user_id] || {};
       const prof = profMap[a.user_id] || {};
-      const s1 = meta.student1_name || prof.student1_name || meta.full_name || prof.full_name || 'Student ' + a.user_id.slice(0, 6);
-      const s2 = meta.student2_name || prof.student2_name || '';
-      const fullName = s2 ? `${s1} & ${s2}` : s1;
-      const school = meta.school_name || prof.school_name || 'N/A';
+      const fullName = meta.full_name || prof.full_name || meta.student1_name || 'Student ' + a.user_id.slice(0, 6);
       const className = meta.class_name || prof.class_name || 'N/A';
+      const section = meta.section || prof.section || 'N/A';
 
       // Auto-compute score and total marks if attempt was abandoned before submit_attempt finalized
       let score = a.score;
@@ -1298,11 +1311,9 @@ async function loadResultsForSelectedTest() {
         ...a,
         score: score !== null ? score : 0,
         total: total !== null ? total : 0,
-        student1_name: s1,
-        student2_name: s2,
         student_name: fullName,
-        school_name: school,
         class_name: className,
+        section: section,
         time_taken_seconds: durSec,
         time_taken_display: formatDuration(durSec)
       };
@@ -1315,17 +1326,17 @@ async function loadResultsForSelectedTest() {
 }
 
 /**
- * Handle Real-time Results Filter Change (Search, Class, School, Sort)
+ * Handle Real-time Results Filter Change (Search, Class, Section, Sort)
  */
 function handleResultsFilterChange() {
   const searchInput = document.getElementById('result-search-input');
   const classSelect = document.getElementById('result-class-filter');
-  const schoolSelect = document.getElementById('result-school-filter');
+  const sectionSelect = document.getElementById('result-section-filter');
   const sortSelect = document.getElementById('result-sort-select');
 
   resultSearchQuery = searchInput ? searchInput.value.trim() : '';
   resultClassFilter = classSelect ? classSelect.value : 'ALL';
-  resultSchoolFilter = schoolSelect ? schoolSelect.value : 'ALL';
+  resultSectionFilter = sectionSelect ? sectionSelect.value : 'ALL';
   resultSortType = sortSelect ? sortSelect.value : 'winner';
 
   renderResultsTable();
@@ -1337,37 +1348,34 @@ function handleResultsFilterChange() {
 function clearResultsFilter() {
   resultSearchQuery = '';
   resultClassFilter = 'ALL';
-  resultSchoolFilter = 'ALL';
+  resultSectionFilter = 'ALL';
   resultSortType = 'winner';
 
   const searchInput = document.getElementById('result-search-input');
   const classSelect = document.getElementById('result-class-filter');
-  const schoolSelect = document.getElementById('result-school-filter');
+  const sectionSelect = document.getElementById('result-section-filter');
   const sortSelect = document.getElementById('result-sort-select');
 
   if (searchInput) searchInput.value = '';
   if (classSelect) classSelect.value = 'ALL';
-  if (schoolSelect) schoolSelect.value = 'ALL';
+  if (sectionSelect) sectionSelect.value = 'ALL';
   if (sortSelect) sortSelect.value = 'winner';
 
   renderResultsTable();
 }
 
 /**
- * Get Filtered & Ranked Results based on query, class, school, and winner ranking
+ * Get Filtered & Ranked Results based on query, class, section, and winner ranking
  */
 function getFilteredResults() {
   const q = resultSearchQuery.toLowerCase();
 
   const filtered = currentResults.filter(res => {
-    // 1. Search filter (Student 1, Student 2, School Name or User ID)
+    // 1. Search filter (Student Name or User ID)
     if (q) {
       const name = (res.student_name || '').toLowerCase();
-      const s1 = (res.student1_name || '').toLowerCase();
-      const s2 = (res.student2_name || '').toLowerCase();
-      const school = (res.school_name || '').toLowerCase();
       const uid = (res.user_id || '').toLowerCase();
-      if (!name.includes(q) && !s1.includes(q) && !s2.includes(q) && !school.includes(q) && !uid.includes(q)) return false;
+      if (!name.includes(q) && !uid.includes(q)) return false;
     }
 
     // 2. Class filter (flexible matching: Class 11, 11, BCA, etc.)
@@ -1375,10 +1383,9 @@ function getFilteredResults() {
       if (!isClassMatch(res.class_name, resultClassFilter)) return false;
     }
 
-    // 3. School filter
-    if (resultSchoolFilter !== 'ALL') {
-      const sch = String(res.school_name || '').toLowerCase();
-      if (sch !== resultSchoolFilter.toLowerCase()) return false;
+    // 3. Section filter
+    if (resultSectionFilter !== 'ALL') {
+      if (!isSectionMatch(res.section, resultSectionFilter)) return false;
     }
 
     return true;
@@ -1413,7 +1420,7 @@ function renderResultsTable() {
   // Show / hide reset button
   const resetBtn = document.getElementById('btn-clear-results-filter');
   if (resetBtn) {
-    const hasActiveFilters = resultSearchQuery || resultClassFilter !== 'ALL' || resultSchoolFilter !== 'ALL' || resultSortType !== 'winner';
+    const hasActiveFilters = resultSearchQuery || resultClassFilter !== 'ALL' || resultSectionFilter !== 'ALL' || resultSortType !== 'winner';
     resetBtn.style.display = hasActiveFilters ? 'inline-block' : 'none';
   }
 
@@ -1444,12 +1451,8 @@ function renderResultsTable() {
       rankBadge = `<span class="badge badge-secondary" style="font-weight: 700; font-size: 0.85rem;">#${res.rank}</span>`;
     }
 
-    const studentTeamHtml = res.student2_name
-      ? `<div>
-           <div style="font-weight: 700; color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student1_name)}</div>
-           <div style="font-size: 0.82rem; color: var(--text-muted);">&amp; <strong>${escapeHtml(res.student2_name)}</strong></div>
-         </div>`
-      : `<div><strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student_name)}</strong></div>`;
+    const studentHtml = `<div><strong style="color: var(--text-main); font-size: 0.95rem;">${escapeHtml(res.student_name)}</strong></div>`;
+    const secDisplay = res.section && res.section !== 'N/A' ? `Sec ${escapeHtml(formatSectionValue(res.section))}` : 'N/A';
 
     let submissionStatusHtml = '';
     if (!res.submitted_at) {
@@ -1469,15 +1472,15 @@ function renderResultsTable() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${rankBadge}</td>
-      <td>${studentTeamHtml}</td>
+      <td>${studentHtml}</td>
       <td>
-        <span class="badge badge-info" style="font-weight: 600; font-size: 0.82rem; white-space: normal; line-height: 1.3;">
-          🏫 ${escapeHtml(res.school_name || 'N/A')}
+        <span class="badge badge-info" style="font-weight: 700;">
+          ${escapeHtml(formatClassName(res.class_name || 'N/A'))}
         </span>
       </td>
       <td>
         <span class="badge badge-secondary" style="font-weight: 700;">
-          ${escapeHtml(formatClassName(res.class_name || 'N/A'))}
+          ${secDisplay}
         </span>
       </td>
       <td><strong style="font-size: 1rem; color: var(--text-main);">${score}</strong> <span style="font-size: 0.8rem; color: var(--text-muted);">/ ${total}</span></td>
@@ -1525,12 +1528,13 @@ async function viewStudentPaper(attemptId) {
   const test = allTests.find(t => t.id === attempt.test_id);
   const testTitle = test ? test.title : 'Examination';
 
+  const secBadgeText = attempt.section && attempt.section !== 'N/A' ? ` - Sec ${escapeHtml(formatSectionValue(attempt.section))}` : '';
+
   if (titleEl) titleEl.textContent = `Paper Review: ${attempt.student_name}`;
   if (subtitleEl) {
     subtitleEl.innerHTML = `
       <span>${escapeHtml(testTitle)}</span> &bull; 
-      <span class="badge badge-info" style="font-weight: 600;">🏫 ${escapeHtml(attempt.school_name || 'N/A')}</span> &bull; 
-      <strong>Class: ${escapeHtml(formatClassName(attempt.class_name || 'N/A'))}</strong> &bull; 
+      <span class="badge badge-info" style="font-weight: 700;">${escapeHtml(formatClassName(attempt.class_name || 'N/A'))}${secBadgeText}</span> &bull; 
       <span class="badge badge-warning" style="font-weight: 700;">Set ${escapeHtml(attempt.assigned_set || 'A')}</span> &bull; 
       <span>⏱️ Time: ${escapeHtml(attempt.time_taken_display || '0s')}</span> &bull; 
       <span>Submitted: ${attempt.submitted_at ? formatDateTime(attempt.submitted_at) : 'Auto-Graded (Left Exam)'}</span>
@@ -1800,7 +1804,7 @@ function exportResultsCSV() {
   const test = allTests.find(t => t.id === selectedTestId);
   const testTitle = test ? test.title.replace(/[^a-zA-Z0-9_-]/g, '_') : 'examination';
 
-  const headers = ['Rank', 'Student 1', 'Student 2', 'Team Name', 'School Name', 'Class', 'Score', 'Total Marks', 'Percentage', 'Time Taken', 'Violations', 'Auto Submitted', 'Late', 'Submitted At'];
+  const headers = ['Rank', 'Student Name', 'Class', 'Section', 'Score', 'Total Marks', 'Percentage', 'Time Taken', 'Violations', 'Auto Submitted', 'Late', 'Submitted At'];
   
   const csvRows = [headers.join(',')];
 
@@ -1812,11 +1816,9 @@ function exportResultsCSV() {
 
     const row = [
       r.rank || 1,
-      `"${(r.student1_name || r.student_name || '').replace(/"/g, '""')}"`,
-      `"${(r.student2_name || '').replace(/"/g, '""')}"`,
       `"${(r.student_name || '').replace(/"/g, '""')}"`,
-      `"${(r.school_name || '').replace(/"/g, '""')}"`,
       `"${(formatClassName(r.class_name || '')).replace(/"/g, '""')}"`,
+      `"${(r.section || 'N/A').replace(/"/g, '""')}"`,
       score,
       total,
       `"${pct}"`,

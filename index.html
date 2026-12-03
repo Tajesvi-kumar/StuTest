@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="style.css?v=4">
   <!-- Supabase JS v2 from CDN -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=3"></script>
-  <script src="shared.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="shared.js?v=4"></script>
 </head>
 <body>
 
@@ -72,44 +72,37 @@
 
       <!-- Signup Form -->
       <form id="form-signup" onsubmit="handleSignup(event)" style="display: none;">
-        <!-- Two Students (Pair on 1 System) -->
+        <div class="form-group">
+          <label class="form-label" for="signup-name">Full Name</label>
+          <input class="form-input" type="text" id="signup-name" placeholder="John Doe" required autocomplete="name">
+        </div>
+
+        <!-- Class & Section -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
           <div class="form-group">
-            <label class="form-label" for="signup-student1">Student 1 Name</label>
-            <input class="form-input" type="text" id="signup-student1" placeholder="Student 1 Full Name" required autocomplete="name">
+            <label class="form-label" for="signup-class">Class / Course</label>
+            <select class="form-select" id="signup-class" required>
+              <option value="">-- Select Class --</option>
+            </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="signup-student2">Student 2 Name</label>
-            <input class="form-input" type="text" id="signup-student2" placeholder="Student 2 Full Name" required>
+            <label class="form-label" for="signup-section">Section</label>
+            <select class="form-select" id="signup-section" required>
+              <option value="">-- Select Section --</option>
+            </select>
           </div>
-        </div>
-
-        <!-- School Dropdown -->
-        <div class="form-group">
-          <label class="form-label" for="signup-school">School Name</label>
-          <select class="form-select" id="signup-school" required>
-            <option value="">-- Select Your School --</option>
-          </select>
-        </div>
-
-        <!-- Class Dropdown (Section removed) -->
-        <div class="form-group">
-          <label class="form-label" for="signup-class">Class</label>
-          <select class="form-select" id="signup-class" required>
-            <option value="">-- Select Class --</option>
-          </select>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="signup-email">Email Address</label>
-          <input class="form-input" type="email" id="signup-email" placeholder="team@example.com" required autocomplete="email">
+          <input class="form-input" type="email" id="signup-email" placeholder="student@example.com" required autocomplete="email">
         </div>
         <div class="form-group">
           <label class="form-label" for="signup-password">Password</label>
           <input class="form-input" type="password" id="signup-password" placeholder="At least 6 characters" required minlength="6" autocomplete="new-password">
         </div>
         <button class="btn btn-primary" type="submit" style="width: 100%; margin-top: 0.75rem;" id="btn-signup-submit">
-          Create Team Account
+          Create Account
         </button>
       </form>
     </div>
@@ -350,44 +343,34 @@
     </div>
   </div>
 
-  <!-- MISSING DETAILS PROMPT MODAL (For existing students upon login) -->
+  <!-- MISSING CLASS & SECTION PROMPT MODAL (For existing students upon login) -->
   <div class="modal-overlay" id="class-section-modal" style="display: none;">
-    <div class="modal-content" style="max-width: 480px;">
+    <div class="modal-content" style="max-width: 460px;">
       <div class="modal-header">
-        <h3 class="modal-title">Competition Team Details</h3>
+        <h3 class="modal-title">Student Profile Details</h3>
       </div>
       <p style="font-size: 0.9rem; color: var(--text-muted); margin: 0.5rem 0 1.25rem 0; line-height: 1.5;">
-        Please confirm both team members' names, your school, and your class to enter examinations.
+        Please provide your <strong>Class</strong> and <strong>Section</strong> to proceed to your examinations.
       </p>
       <form id="form-class-section" onsubmit="handleSaveClassSection(event)">
-        <!-- Two Students (Pair) -->
+        <div class="form-group">
+          <label class="form-label" for="prompt-name">Student Name</label>
+          <input class="form-input" type="text" id="prompt-name" placeholder="Full Name" required>
+        </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
           <div class="form-group">
-            <label class="form-label" for="prompt-student1">Student 1 Name</label>
-            <input class="form-input" type="text" id="prompt-student1" placeholder="Student 1 Name" required>
+            <label class="form-label" for="prompt-class">Class / Course</label>
+            <select class="form-select" id="prompt-class" required>
+              <option value="">-- Select Class --</option>
+            </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="prompt-student2">Student 2 Name</label>
-            <input class="form-input" type="text" id="prompt-student2" placeholder="Student 2 Name" required>
+            <label class="form-label" for="prompt-section">Section</label>
+            <select class="form-select" id="prompt-section" required>
+              <option value="">-- Select Section --</option>
+            </select>
           </div>
         </div>
-
-        <!-- School Dropdown -->
-        <div class="form-group">
-          <label class="form-label" for="prompt-school">School Name</label>
-          <select class="form-select" id="prompt-school" required>
-            <option value="">-- Select Your School --</option>
-          </select>
-        </div>
-
-        <!-- Class Dropdown (Section removed) -->
-        <div class="form-group">
-          <label class="form-label" for="prompt-class">Class</label>
-          <select class="form-select" id="prompt-class" required>
-            <option value="">-- Select Class --</option>
-          </select>
-        </div>
-
         <button class="btn btn-primary" type="submit" id="btn-save-class-section" style="width: 100%; margin-top: 0.75rem;">
           Save & Continue to Exams →
         </button>
@@ -396,6 +379,6 @@
   </div>
 
   <!-- Student portal script -->
-  <script src="student.js?v=7"></script>
+  <script src="student.js?v=8"></script>
 </body>
 </html>
